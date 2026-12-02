@@ -29,3 +29,11 @@ describe("Meta-Testleads", () => {
     expect(inserts).toEqual([])
   })
 })
+
+// Paket 121: Meta lässt bei unbeantworteten Fragen „values“ weg - der Import darf daran nicht scheitern.
+describe("isMetaTestLead", () => {
+  it("verträgt Felder ohne Antwort", async () => {
+    const { isMetaTestLead } = await import("@/lib/meta-ads-client")
+    expect(isMetaTestLead({ id: "2", created_time: "", field_data: [{ name: "frage" }, { name: "e-mail-adresse", values: ["a@b.de"] }] })).toBe(false)
+  })
+})
