@@ -259,8 +259,75 @@ export async function warteschlange(db: Db, now = Date.now()): Promise<{ kandida
 }
 
 // Nächsten Kandidaten holen und für 20 Minuten sperren. null: gerade nichts anzurufen.
-export async function naechsterAnruf(db: Db, userId: string, now = new Date()): Promise<{ auftrag: KiAuftrag | null; grund?: string }> {
+// --- Starten / Pausieren aus Kandidatenwerk (Paket 121) ---------------------------------------
+// Der Bot läuft dauerhaft (Mac oder Server) und fragt regelmäßig nach dem nächsten Anruf.
+// Angerufen wird nur, solange in der Bewerbertelefonie „Läuft“ eingestellt ist; optional mit
+// Tageslimit. Jede Anfrage des Bots setzt ki_bot_kontakt_am (zeigt „Bot verbunden“).
+export interface KiSteuerung {
+  aktiv: boolean
+  tageslimit: number | null
+  geaendertVon: string | null
+  geaendertAm: string | null
+  botKontaktAm: string | null
+}
+export const BOT_ONLINE_MS = 3 * 60_000
+// So lange wartet der Bot, wenn pausiert (damit „Starten“ schnell wirkt) bzw. das Tageslimit erreicht ist.
+export const PAUSE_WARTEN_S = 60
+export const LIMIT_WARTEN_S = 15 * 60
+
+export async function steuerungLesen(db: Db): Promise<KiSteuerung> {
+  const { data } = await db
+    .from("agency_settings")
+    .select("ki_anrufe_aktiv, ki_anrufe_tageslimit, ki_anrufe_geaendert_von, ki_anrufe_geaendert_am, ki_bot_kontakt_am")
+    .limit(1)
+    .maybeSingle()
+  return {
+    aktiv: data?.ki_anrufe_aktiv === true,
+    tageslimit: (data?.ki_anrufe_tageslimit as number | null | undefined) ?? null,
+    geaendertVon: (data?.ki_anrufe_geaendert_von as string | null | undefined) ?? null,
+    geaendertAm: (data?.ki_anrufe_geaendert_am as string | null | undefined) ?? null,
+    botKontaktAm: (data?.ki_bot_kontakt_am as string | null | undefined) ?? null,
+  }
+}
+
+export async function botKontakt(db: Db, now = new Date()): Promise<void> {
+  await db.from("agency_settings").update({ ki_bot_kontakt_am: now.toISOString() }).not("agency_id", "is", null)
+}
+
+export function botOnline(botKontaktAm: string | null, now = Date.now()): boolean {
+  return !!botKontaktAm && now - new Date(botKontaktAm).getTime() < BOT_ONLINE_MS
+}
+
+// 00:00 Uhr deutscher Zeit am Tag von `now`.
+export function berlinTagesbeginn(now = new Date()): Date {
+  const t = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
+      .formatToParts(now)
+      .map((p) => [p.type, p.value])
+  )
+  const wand = Date.UTC(+t.year, +t.month - 1, +t.day, +t.hour, +t.minute, +t.second)
+  const versatz = wand - Math.floor(now.getTime() / 1000) * 1000
+  return new Date(Date.UTC(+t.year, +t.month - 1, +t.day) - versatz)
+}
+
+// Anrufe heute (laufende mitgezählt, zurückgegebene nicht).
+export async function anrufeHeute(db: Db, now = new Date()): Promise<number> {
+  const { count } = await db
+    .from("ki_anrufe")
+    .select("id", { count: "exact", head: true })
+    .gte("geholt_am", berlinTagesbeginn(now).toISOString())
+    .or("ergebnis.is.null,ergebnis.neq.freigegeben")
+  return count ?? 0
+}
+
+export async function naechsterAnruf(db: Db, userId: string, now = new Date()): Promise<{ auftrag: KiAuftrag | null; grund?: string; warten?: number }> {
+  const [st] = await Promise.all([steuerungLesen(db), botKontakt(db, now)])
+  if (!st.aktiv) return { auftrag: null, grund: "In Kandidatenwerk pausiert (Bewerbertelefonie → „Starten“).", warten: PAUSE_WARTEN_S }
   if (!inAnrufzeit(now)) return { auftrag: null, grund: "Außerhalb der Anrufzeit (Mo–Fr 9–19 Uhr)." }
+  if (st.tageslimit) {
+    const n = await anrufeHeute(db, now)
+    if (n >= st.tageslimit) return { auftrag: null, grund: `Tageslimit erreicht (${n}/${st.tageslimit}).`, warten: LIMIT_WARTEN_S }
+  }
   await alteSperrenAufheben(db)
   const liste = await warteschlange(db, now.getTime())
   for (const { kandidat: k, f, telefon } of liste.slice(0, 5)) {
