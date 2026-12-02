@@ -274,6 +274,10 @@ export interface ErgebnisEingabe {
   // Vereinbarter Rückruf: Zeitpunkt (ISO) und wie die Person ihn genannt hat
   rueckrufUm?: string | null
   rueckrufText?: string | null
+  // Paket 119: Mitschrift, vollständiges Profil des Bots und Stimme fürs Monitoring
+  transkript?: { speaker: "bot" | "lead"; text: string; startMs?: number }[] | null
+  profilRoh?: Record<string, unknown> | null
+  stimme?: string | null
   profil?: {
     plz?: string | null
     berufsbild?: string | null
@@ -284,11 +288,38 @@ export interface ErgebnisEingabe {
   } | null
 }
 
+export type TranskriptZeile = { speaker: "bot" | "lead"; text: string; startMs: number | null }
+
+// Nur Sprecher und Text übernehmen, höchstens 400 Beiträge.
+export function transkriptBereinigen(roh: ErgebnisEingabe["transkript"]): TranskriptZeile[] | null {
+  if (!Array.isArray(roh)) return null
+  const zeilen = roh
+    .filter((z) => z && (z.speaker === "bot" || z.speaker === "lead") && typeof z.text === "string" && z.text.trim())
+    .slice(0, 400)
+    .map((z) => ({ speaker: z.speaker, text: z.text.trim().slice(0, 4000), startMs: typeof z.startMs === "number" ? z.startMs : null }))
+  return zeilen.length ? zeilen : null
+}
+
+export const AUFNAHME_BUCKET = "ki-anrufe"
+export const AUFNAHME_MAX_BYTES = 20 * 1024 * 1024
+
+// Aufnahme (MP3) zu einem beendeten Anruf speichern.
+export async function aufnahmeSpeichern(db: Db, anrufId: string, mp3: ArrayBuffer): Promise<{ error: string } | null> {
+  const { data: anruf } = await db.from("ki_anrufe").select("id, beendet_am").eq("id", anrufId).maybeSingle()
+  if (!anruf) return { error: "Anruf nicht gefunden." }
+  const pfad = `${anrufId}.mp3`
+  const { error } = await db.storage.from(AUFNAHME_BUCKET).upload(pfad, mp3, { contentType: "audio/mpeg", upsert: true })
+  if (error) return { error: error.message }
+  const { error: e2 } = await db.from("ki_anrufe").update({ aufnahme_pfad: pfad }).eq("id", anrufId)
+  return e2 ? { error: e2.message } : null
+}
+
 export function pruefeEingabe(roh: unknown): ErgebnisEingabe | { error: string } {
   if (!roh || typeof roh !== "object") return { error: "JSON-Objekt erwartet." }
   const e = roh as Record<string, unknown>
   if (!BOT_ERGEBNISSE.includes(e.ergebnis as BotErgebnis)) return { error: `ergebnis muss eines von ${BOT_ERGEBNISSE.join(", ")} sein.` }
   if (e.rueckrufUm != null && Number.isNaN(Date.parse(String(e.rueckrufUm)))) return { error: "rueckrufUm ist kein Zeitpunkt." }
+  if (e.transkript != null && !Array.isArray(e.transkript)) return { error: "transkript muss eine Liste sein." }
   return e as unknown as ErgebnisEingabe
 }
 
@@ -371,6 +402,9 @@ export async function anrufErgebnis(db: Db, userId: string, anrufId: string, e: 
       dauer_sekunden: e.dauerSekunden ?? null,
       zusammenfassung: text(e.zusammenfassung) ?? text(e.grund),
       session_id: e.sessionId ?? null,
+      transkript: transkriptBereinigen(e.transkript),
+      profil: e.profilRoh && typeof e.profilRoh === "object" ? e.profilRoh : null,
+      stimme: text(e.stimme),
     })
     .eq("id", anrufId)
   if (updErr) return { error: updErr.message }
