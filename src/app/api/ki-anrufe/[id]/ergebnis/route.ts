@@ -8,7 +8,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (z instanceof NextResponse) return z
   const { id } = await params
   const roh = await request.text()
-  if (roh.length > 100_000) return NextResponse.json({ error: "Anfrage zu groß." }, { status: 413 })
+  if (roh.length > 500_000) return NextResponse.json({ error: "Anfrage zu groß." }, { status: 413 })
   let body: unknown
   try {
     body = JSON.parse(roh)

@@ -20,6 +20,7 @@ import {
   Search,
   BarChart3,
   ClipboardCheck,
+  PhoneCall,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useLocalStorageValue } from "@/lib/use-local-storage"
@@ -70,6 +71,11 @@ function buildNavGroups(counts: { candidates: number; clients: number; tasks: nu
         { href: "/dashboard/matching", label: "Matching", icon: Handshake, badge: counts.matching },
         { href: "/dashboard/map", label: "Karte", icon: MapPin },
       ],
+    },
+    {
+      // Paket 119: Monitoring der KI-Anrufe bei Bewerbern (wie "KI-Vertrieb" im CRM).
+      heading: "Bewerbertelefonie",
+      items: [{ href: "/dashboard/bewerbertelefonie", label: "KI-Anrufe", icon: PhoneCall }],
     },
     {
       heading: "Kunden",

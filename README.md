@@ -75,6 +75,7 @@ Der Telefon-Bot (Repo „ki voice agent“, `npm run bewerber-anrufe`) ruft Bewe
 - **Gespräch geführt:** Profil, PLZ und Gesprächsnotiz werden übernommen, der Status wird **„In Prüfung“**. Vorqualifiziert wird nur nach Prüfung durch das Team.
 - **„Lieber mit einem Menschen“:** Die prüfende Person (`agency_settings.ki_pruefer_id`, sonst der Schlüsselinhaber) bekommt eine Aufgabe mit Mail. Der Status wird „In Kontakt“, der Bot ruft nicht mehr an.
 - **Nicht erreicht:** Es entsteht eine Verlaufsnotiz je Versuch. „Neu“ wird zu „Nicht erreicht“.
+- **Bewerbertelefonie** (Paket 119, Seitenleiste → KI-Anrufe, `/dashboard/bewerbertelefonie`) zeigt Anrufe, Gespräche, Erreichbarkeit, Gesprächsdauer und Ergebnisse je Zeitraum. Jedes Gespräch ist mit Mitschrift, Profil und Aufnahme gespeichert; die Aufnahmen liegen als MP3 im privaten Bucket `ki-anrufe`.
 - Die Seitenleiste zeigt „In Prüfung“ mit Zähler. Werktags um 06:00 UTC geht eine Mail mit allen Kandidaten „In Prüfung“ an die prüfende Person (`/api/cron/ki-pruefung`).
 
 | Aufruf | Zweck |
@@ -83,6 +84,7 @@ Der Telefon-Bot (Repo „ki voice agent“, `npm run bewerber-anrufe`) ruft Bewe
 | `POST /api/ki-anrufe/naechster` | Nächsten Kandidaten holen; er bleibt 20 Min. gesperrt |
 | `POST /api/ki-anrufe/:id/ergebnis` | Ergebnis mit Profil melden |
 | `POST /api/ki-anrufe/:id/freigeben` | Zurückgeben ohne Anruf (zählt nicht als Versuch) |
+| `POST /api/ki-anrufe/:id/aufnahme` | Aufnahme als `audio/mpeg` (max. 20 MB) |
 
 ## Datenbank
 
