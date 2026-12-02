@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { ABSTAND_MS, faelligkeit, inAnrufzeit, pruefeEingabe, SPERRE_MS, statusNachAnruf, telefonE164, type AnrufZeile } from "./ki-anrufe"
+import { ABSTAND_MS, berlinTagesbeginn, botOnline, faelligkeit, inAnrufzeit, pruefeEingabe, SPERRE_MS, statusNachAnruf, telefonE164, type AnrufZeile } from "./ki-anrufe"
 import { buildTagesberichtHtml, sendKiTagesbericht, type TagesberichtZeile } from "./cron/ki-tagesbericht"
 import { buildPruefungHtml } from "./cron/ki-pruefung"
 
@@ -124,5 +124,20 @@ describe("KI-Anrufe: Tagesbericht (Paket 120)", () => {
     const db = {} as never
     expect((await sendKiTagesbericht(db, new Date("2026-12-02T12:00:00Z"))).skipped).toMatch(/19 Uhr/)
     expect((await sendKiTagesbericht(db, new Date("2026-12-05T18:00:00Z"))).skipped).toBe("Wochenende")
+  })
+})
+
+describe("KI-Anrufe: Starten-Knopf (Paket 121)", () => {
+  it("Tagesbeginn deutscher Zeit (Winter- und Sommerzeit)", () => {
+    expect(berlinTagesbeginn(new Date("2026-12-02T10:30:00Z")).toISOString()).toBe("2026-12-01T23:00:00.000Z")
+    expect(berlinTagesbeginn(new Date("2026-12-01T23:30:00Z")).toISOString()).toBe("2026-12-01T23:00:00.000Z")
+    expect(berlinTagesbeginn(new Date("2026-07-15T21:59:00Z")).toISOString()).toBe("2026-07-14T22:00:00.000Z")
+    expect(berlinTagesbeginn(new Date("2026-07-15T22:01:00Z")).toISOString()).toBe("2026-07-15T22:00:00.000Z")
+  })
+  it("Bot gilt 3 Minuten nach der letzten Anfrage als verbunden", () => {
+    const now = Date.parse("2026-12-02T10:00:00Z")
+    expect(botOnline(null, now)).toBe(false)
+    expect(botOnline("2026-12-02T09:58:30Z", now)).toBe(true)
+    expect(botOnline("2026-12-02T09:56:00Z", now)).toBe(false)
   })
 })

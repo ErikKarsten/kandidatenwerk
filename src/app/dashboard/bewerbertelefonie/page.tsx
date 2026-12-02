@@ -6,7 +6,8 @@ import { createSupabaseServerClient } from "@/lib/supabase-server"
 import { createSupabaseAdminClient } from "@/lib/supabase-admin"
 import { requireStaffUser } from "@/lib/auth-guards"
 import { addDays, datePresets, parseDateRange } from "@/lib/dashboard-stats"
-import { inAnrufzeit, warteschlange } from "@/lib/ki-anrufe"
+import { anrufeHeute, botOnline, inAnrufzeit, steuerungLesen, warteschlange } from "@/lib/ki-anrufe"
+import { BotSteuerung } from "./steuerung"
 import { berlinDatum, dauerText, ERGEBNIS_FARBE, ergebnisLabel, GESPRAECH, istGespraech, kennzahlen, type AnrufZeileListe } from "@/lib/bewerbertelefonie"
 
 // Bewerbertelefonie (Paket 119): Monitoring der KI-Anrufe bei Bewerbern wie "KI-Vertrieb" im CRM -
@@ -19,6 +20,14 @@ const zeit = (iso: string) => new Date(iso).toLocaleString("de-DE", { timeZone: 
 // Zeitpunkt vor n Minuten (ISO) - als Funktion außerhalb der Komponente (react-hooks/purity).
 function vorMinuten(n: number): string {
   return new Date(Date.now() - n * 60_000).toISOString()
+}
+
+// "vor 2 Min." / "um 10:12" - außerhalb der Komponente (react-hooks/purity).
+function seit(iso: string): string {
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60_000)
+  if (min < 1) return "gerade eben"
+  if (min < 60) return `vor ${min} Min.`
+  return zeit(iso)
 }
 
 const FILTER: { key: string; label: string }[] = [
@@ -43,7 +52,8 @@ export default async function BewerbertelefoniePage({ searchParams }: { searchPa
   const db = supabase as unknown as SupabaseClient
 
   // Einen Tag Puffer je Seite (UTC vs. deutsche Zeit), gefiltert wird nach deutschem Datum.
-  const [{ data, error }, queue] = await Promise.all([
+  const admin = createSupabaseAdminClient() as unknown as SupabaseClient
+  const [{ data, error }, queue, st, heute] = await Promise.all([
     db
       .from("ki_anrufe")
       .select("id, candidate_id, versuch, geholt_am, beendet_am, ergebnis, dauer_sekunden, zusammenfassung, stimme, aufnahme_pfad, rueckruf_um, candidates(first_name, last_name)")
@@ -52,8 +62,11 @@ export default async function BewerbertelefoniePage({ searchParams }: { searchPa
       .neq("ergebnis", "freigegeben")
       .order("geholt_am", { ascending: false })
       .limit(5000),
-    warteschlange(createSupabaseAdminClient() as unknown as SupabaseClient).catch(() => null),
+    warteschlange(admin).catch(() => null),
+    steuerungLesen(admin),
+    anrufeHeute(admin),
   ])
+  const { data: geaendertVon } = st.geaendertVon ? await admin.from("profiles").select("full_name").eq("id", st.geaendertVon).maybeSingle() : { data: null }
   // .neq lässt NULL (laufende Anrufe) weg - die holen wir extra.
   const { data: laufend } = await db
     .from("ki_anrufe")
@@ -111,6 +124,20 @@ export default async function BewerbertelefoniePage({ searchParams }: { searchPa
           </form>
         </div>
       </div>
+
+      <BotSteuerung
+        aktiv={st.aktiv}
+        tageslimit={st.tageslimit}
+        geaendertText={st.geaendertAm ? `${st.aktiv ? "gestartet" : "pausiert"} ${seit(st.geaendertAm)}${geaendertVon?.full_name ? ` von ${geaendertVon.full_name}` : ""}` : null}
+        botOnline={botOnline(st.botKontaktAm)}
+        botKontaktText={st.botKontaktAm ? seit(st.botKontaktAm) : null}
+        heute={heute}
+        anrufzeit={inAnrufzeit()}
+        imGespraech={(() => {
+          const z = ((laufend ?? []) as unknown as Zeile[])[0]
+          return z ? `${z.candidates?.first_name ?? ""} ${z.candidates?.last_name ?? ""}`.trim() || "(ohne Namen)" : null
+        })()}
+      />
 
       {error && <p className="text-sm text-red-600">Anrufe konnten nicht geladen werden: {error.message}</p>}
 
