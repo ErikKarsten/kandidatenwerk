@@ -85,7 +85,8 @@ export interface MetaLeadForm {
 
 export interface MetaLeadFieldData {
   name: string
-  values: string[]
+  // Fehlt bei unbeantworteten Fragen (Korn & Kowalski SFW, 02.12. - Paket 121).
+  values?: string[]
 }
 
 export interface MetaLead {
@@ -107,8 +108,8 @@ const LEAD_FIELDS = "id,created_time,field_data,campaign_id"
 // "Formular testen" im Ads Manager mit echten Werten ausgefuellter Lead greift hier
 // bewusst NICHT - der soll wie ein normaler Lead durchlaufen.
 export function isMetaTestLead(lead: MetaLead): boolean {
-  return lead.field_data.some((field) =>
-    field.values.some((value) => /dummy data for/i.test(value))
+  return (lead.field_data ?? []).some((field) =>
+    (field.values ?? []).some((value) => /dummy data for/i.test(value))
   )
 }
 

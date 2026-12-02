@@ -86,11 +86,19 @@ async function kanzleiDerSeite(db: Db, seite: { name: string; formIds: string[] 
     if (ids.length === 1) return ids[0]
     if (ids.length > 1) return null
   }
-  const woerter = kennwoerter(seite.name)
+  // Über alle Kennwörter des Seitennamens: die Kanzlei mit den meisten gemeinsamen Wörtern,
+  // wenn sie eindeutig ist. Vorher zählte nur das erste Wort - „Thomas Mehl Steuerberatung“
+  // passte über „thomas“ auf drei Kanzleien und blieb offen (Paket 121).
+  const woerter = [...new Set(kennwoerter(seite.name))].slice(0, 5)
   if (!woerter.length) return null
-  const { data: kunden } = await db.from("clients").select("id, name").neq("status", ARCHIVED_STATUS).ilike("name", `%${woerter[0]}%`)
-  const passend = (kunden ?? []).filter((k) => kennwoerter(k.name).includes(woerter[0]))
-  return passend.length === 1 ? passend[0].id : null
+  const treffer = new Map<string, number>()
+  for (const wort of woerter) {
+    const { data: kunden } = await db.from("clients").select("id, name").neq("status", ARCHIVED_STATUS).ilike("name", `%${wort}%`)
+    for (const k of kunden ?? []) if (kennwoerter(k.name).includes(wort)) treffer.set(k.id, (treffer.get(k.id) ?? 0) + 1)
+  }
+  const bestwert = Math.max(0, ...treffer.values())
+  const beste = [...treffer].filter(([, n]) => n === bestwert)
+  return bestwert > 0 && beste.length === 1 ? beste[0][0] : null
 }
 
 export interface LeadHerkunft {
