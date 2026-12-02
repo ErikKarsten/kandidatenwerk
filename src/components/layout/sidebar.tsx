@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import Link from "@/components/app-link"
-import { usePathname } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 import {
   LayoutDashboard,
   Users,
@@ -19,6 +19,7 @@ import {
   Handshake,
   Search,
   BarChart3,
+  ClipboardCheck,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useLocalStorageValue } from "@/lib/use-local-storage"
@@ -49,7 +50,10 @@ interface NavEntry {
   plain?: boolean
 }
 
-function buildNavGroups(counts: { candidates: number; clients: number; tasks: number; matching: number }): { heading?: string; items: NavEntry[] }[] {
+// Paket 118: Kandidaten "in Prüfung" (u. a. nach KI-Anrufen) als eigener Eintrag mit Zähler.
+const IN_PRUEFUNG_HREF = "/dashboard/candidates?status=in_pruefung"
+
+function buildNavGroups(counts: { candidates: number; clients: number; tasks: number; matching: number; inPruefung: number }): { heading?: string; items: NavEntry[] }[] {
   return [
     {
       items: [
@@ -61,6 +65,7 @@ function buildNavGroups(counts: { candidates: number; clients: number; tasks: nu
       heading: "Kandidaten",
       items: [
         { href: "/dashboard/candidates", label: "Alle Kandidaten", icon: UserSearch, badge: counts.candidates },
+        { href: IN_PRUEFUNG_HREF, label: "In Prüfung", icon: ClipboardCheck, badge: counts.inPruefung > 0 ? counts.inPruefung : undefined },
         { href: "/dashboard/leads", label: "Nach Kampagnen", icon: LayoutGrid },
         { href: "/dashboard/matching", label: "Matching", icon: Handshake, badge: counts.matching },
         { href: "/dashboard/map", label: "Karte", icon: MapPin },
@@ -82,7 +87,11 @@ function buildNavGroups(counts: { candidates: number; clients: number; tasks: nu
 const SETTINGS_HREF = "/dashboard/einstellungen"
 const BUG_REPORTS_HREF = "/dashboard/fehlermeldungen"
 
-function isActive(pathname: string, href: string): boolean {
+function isActive(pathname: string, href: string, status: string | null = null): boolean {
+  // Einträge mit Filter (Paket 118) sind nur bei genau diesem Filter aktiv, "Alle Kandidaten" dann nicht.
+  const [path, query] = href.split("?")
+  if (query) return pathname === path && status === new URLSearchParams(query).get("status")
+  if (href === "/dashboard/candidates" && pathname === href && status === "in_pruefung") return false
   return href === "/dashboard" ? pathname === "/dashboard" : pathname === href || pathname.startsWith(href + "/")
 }
 
@@ -144,6 +153,7 @@ export function Sidebar({
   clientsCount = 0,
   myOpenTasksCount = 0,
   matchingCount = 0,
+  inPruefungCount = 0,
   userName,
   isAdmin,
   openBugReportsCount = 0,
@@ -154,6 +164,8 @@ export function Sidebar({
   myOpenTasksCount?: number
   // Offene Matching-Vorschläge (Paket 96).
   matchingCount?: number
+  // Kandidaten "in Prüfung" (Paket 118).
+  inPruefungCount?: number
   userName: string
   isAdmin: boolean
   openBugReportsCount?: number
@@ -161,7 +173,8 @@ export function Sidebar({
   logoUrl?: string | null
 }) {
   const pathname = usePathname()
-  const groups = buildNavGroups({ candidates: candidatesCount, clients: clientsCount, tasks: myOpenTasksCount, matching: matchingCount })
+  const statusParam = useSearchParams().get("status")
+  const groups = buildNavGroups({ candidates: candidatesCount, clients: clientsCount, tasks: myOpenTasksCount, matching: matchingCount, inPruefung: inPruefungCount })
   const [searchOpen, setSearchOpen] = useState(false)
 
   // Start bewusst ausgeklappt (= Server-/Erstrender-Zustand), der localStorage-Wert wird
@@ -239,7 +252,7 @@ export function Sidebar({
                 </span>
               ))}
             {group.items.map((item) => (
-              <NavItem key={item.href} {...item} collapsed={collapsed} active={isActive(pathname, item.href)} />
+              <NavItem key={item.href} {...item} collapsed={collapsed} active={isActive(pathname, item.href, statusParam)} />
             ))}
           </div>
         ))}

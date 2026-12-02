@@ -57,6 +57,7 @@ npm run deploy               # opennextjs-cloudflare build + deploy
 | Meta-Leads-Sync | alle 30 Min. | Cloudflare Cron → `/api/cron/meta-leads-sync` |
 | Kanzleistelle24-Sync | stündlich | Cloudflare Cron → `/api/cron/sync-kanzleistelle` |
 | Erinnerung an fällige Aufgaben | täglich 06:00 UTC | Cloudflare Cron → `/api/cron/task-reminders` |
+| Liste „In Prüfung“ (KI-Anrufe) an die prüfende Person | werktags 06:00 UTC | Cloudflare Cron → `/api/cron/ki-pruefung` |
 | Cron-Wächter | täglich | GitHub Actions (`scripts/check-cron-health.ts`) |
 | Kampagnen-Rematch | täglich | GitHub Actions |
 | Dublettenprüfung | täglich | GitHub Actions |
@@ -65,6 +66,23 @@ npm run deploy               # opennextjs-cloudflare build + deploy
 Die Cloudflare-Crons sind in [wrangler.jsonc](wrangler.jsonc) (`triggers.crons`) und [custom-worker.ts](custom-worker.ts) definiert und rufen die Routen mit `CRON_SECRET` auf. Jeder Lauf wird in `cron_job_runs` protokolliert; bei Fehlschlag bekommen die Admins eine Mail (höchstens alle 12 Std. je Job), der tägliche Cron-Wächter meldet ausbleibende Läufe. Die GitHub-Workflows der drei Cloudflare-Jobs bleiben als manueller Notfall-Start erhalten.
 
 Der Echtzeit-Webhook für Meta liegt unter `/api/webhooks/meta-leadgen` (Signaturprüfung mit `META_APP_SECRET`).
+
+## KI-Anrufe bei Bewerbern (Paket 118)
+
+Der Telefon-Bot (Repo „ki voice agent“, `npm run bewerber-anrufe`) ruft Bewerber an und meldet das Ergebnis über `/api/ki-anrufe` zurück. Er meldet sich mit einem persönlichen API-Schlüssel an (Einstellungen → Mein Konto → Claude-Zugang) und handelt im Namen dieser Person. Die Logik steckt in [src/lib/ki-anrufe.ts](src/lib/ki-anrufe.ts), jeder Versuch steht in der Tabelle `ki_anrufe`.
+
+- **Wer angerufen wird:** Status „Neu“, „Nicht erreicht“ oder „2x nicht erreicht + Mail“ mit deutscher Telefonnummer, ohne Musterdatensätze und Active Sourcing. Es gibt höchstens 3 Versuche ohne Erfolg, mit mindestens einem Tag Abstand. Vereinbarte Rückrufe kommen zuerst. Angerufen wird Mo–Fr von 9 bis 19 Uhr. Hat jemand aus dem Team den Kandidaten in den letzten 24 Stunden bearbeitet, wartet der Bot.
+- **Gespräch geführt:** Profil, PLZ und Gesprächsnotiz werden übernommen, der Status wird **„In Prüfung“**. Vorqualifiziert wird nur nach Prüfung durch das Team.
+- **„Lieber mit einem Menschen“:** Die prüfende Person (`agency_settings.ki_pruefer_id`, sonst der Schlüsselinhaber) bekommt eine Aufgabe mit Mail. Der Status wird „In Kontakt“, der Bot ruft nicht mehr an.
+- **Nicht erreicht:** Es entsteht eine Verlaufsnotiz je Versuch. „Neu“ wird zu „Nicht erreicht“.
+- Die Seitenleiste zeigt „In Prüfung“ mit Zähler. Werktags um 06:00 UTC geht eine Mail mit allen Kandidaten „In Prüfung“ an die prüfende Person (`/api/cron/ki-pruefung`).
+
+| Aufruf | Zweck |
+|---|---|
+| `GET /api/ki-anrufe` | Überblick: Anrufzeit, Größe der Warteschlange |
+| `POST /api/ki-anrufe/naechster` | Nächsten Kandidaten holen; er bleibt 20 Min. gesperrt |
+| `POST /api/ki-anrufe/:id/ergebnis` | Ergebnis mit Profil melden |
+| `POST /api/ki-anrufe/:id/freigeben` | Zurückgeben ohne Anruf (zählt nicht als Versuch) |
 
 ## Datenbank
 

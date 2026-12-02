@@ -1,0 +1,432 @@
+// KI-Anrufe bei Bewerbern (Paket 118, Wunsch Noah 02.12.2026). Der Telefon-Bot (Repo
+// "ki voice agent") holt sich über /api/ki-anrufe den nächsten Kandidaten, führt das
+// Vorgespräch und meldet das Ergebnis zurück. Hier liegt die Logik:
+// - Warteschlange: Status neu, nicht erreicht oder 2x nicht erreicht + Mail, mit Telefonnummer.
+//   Höchstens 3 Versuche ohne Erfolg, mindestens ein Tag Abstand, vereinbarte Rückrufe zuerst.
+// - Ergebnis: Hat der Bot mit der Person gesprochen, landet sie auf "in Prüfung" (nicht
+//   automatisch vorqualifiziert) - das Profil prüft jemand aus dem Team (agency_settings.ki_pruefer_id).
+// - Möchte die Person lieber mit einem Menschen sprechen: Aufgabe mit Mail an die prüfende
+//   Person, Status "in Kontakt", der Bot ruft nicht mehr an.
+import type { SupabaseClient } from "@supabase/supabase-js"
+import type { Database } from "@/types/database"
+import { addCandidateNote, createTask, setCandidateStatus } from "@/lib/kern"
+import { geocodePlz } from "@/lib/geocode-plz"
+import { fetchBerufsbilder } from "@/lib/berufsbild-db"
+import { SAMPLE_TAG } from "@/lib/candidate-tags"
+
+type KernDb = SupabaseClient<Database>
+// ki_anrufe und agency_settings.ki_pruefer_id sind neuer als src/types/database.ts.
+type Db = SupabaseClient
+
+export const KI_ANRUF_STATUS = ["neu", "nicht_erreicht", "nicht_erreicht_mail"] as const
+export const MAX_NICHT_ERREICHT = 3
+export const MAX_RUECKRUFE = 3
+// "Ein Tag Abstand" mit etwas Spielraum, damit der nächste Versuch am Folgetag zur ähnlichen Zeit klappt.
+export const ABSTAND_MS = 20 * 3600_000
+// So lange gilt ein geholter Anruf als "telefoniert gerade".
+export const SPERRE_MS = 20 * 60_000
+// Hat jemand aus dem Team den Kandidaten gerade bearbeitet (Notiz, Status), wartet der Bot einen Tag.
+export const RUHE_NACH_TEAM_MS = 24 * 3600_000
+export const NOTIZ_PREFIX = "KI-Anruf"
+
+export const BOT_ERGEBNISSE = [
+  "profil_aufgenommen",
+  "rueckruf",
+  "mitarbeiter_gewuenscht",
+  "nicht_auf_suche",
+  "kein_interesse",
+  "do_not_call",
+  "nicht_erreicht",
+  "voicemail",
+  "sonstiges",
+  "fehler",
+] as const
+export type BotErgebnis = (typeof BOT_ERGEBNISSE)[number]
+
+// Mit der Person gesprochen: Status "in Prüfung", der Bot ruft nicht mehr an.
+const GESPROCHEN = new Set<string>(["profil_aufgenommen", "nicht_auf_suche", "kein_interesse", "do_not_call", "sonstiges"])
+// Endgültig: nie wieder anrufen, auch wenn der Status später zurückgesetzt wird.
+const ENDGUELTIG = new Set<string>([...GESPROCHEN, "mitarbeiter_gewuenscht"])
+const NICHT_ERREICHT = new Set<string>(["nicht_erreicht", "voicemail", "fehler"])
+
+export const ERGEBNIS_LABEL: Record<BotErgebnis, string> = {
+  profil_aufgenommen: "Profil aufgenommen",
+  rueckruf: "Rückruf vereinbart",
+  mitarbeiter_gewuenscht: "möchte mit einer Kollegin sprechen",
+  nicht_auf_suche: "derzeit nicht auf Suche",
+  kein_interesse: "kein Interesse",
+  do_not_call: "möchte keine Anrufe mehr",
+  nicht_erreicht: "nicht erreicht",
+  voicemail: "Mailbox",
+  sonstiges: "sonstiges",
+  fehler: "technischer Fehler",
+}
+
+export interface AnrufZeile {
+  candidate_id: string
+  geholt_am: string
+  beendet_am: string | null
+  ergebnis: string | null
+  rueckruf_um: string | null
+}
+
+export interface Faelligkeit {
+  // 0 = vereinbarter Rückruf, 1 = noch nie angerufen, 2 = neuer Versuch
+  prio: 0 | 1 | 2
+  versuch: number
+  // Sortierung innerhalb der Stufe (ms): früher = zuerst
+  sortierung: number
+}
+
+// Ob und wie dringend ein Kandidat jetzt angerufen werden soll - null: nicht anrufen.
+export function faelligkeit(zeilen: AnrufZeile[], now: number, erstelltAm: number): Faelligkeit | null {
+  const echte = zeilen.filter((z) => z.ergebnis !== "freigegeben").sort((a, b) => Date.parse(b.geholt_am) - Date.parse(a.geholt_am))
+  if (echte.some((z) => !z.beendet_am && now - Date.parse(z.geholt_am) < SPERRE_MS)) return null
+  if (echte.some((z) => z.ergebnis && ENDGUELTIG.has(z.ergebnis))) return null
+  const versuch = echte.length + 1
+  const letzte = echte[0]
+  // Neueste Bewerbungen zuerst.
+  if (!letzte) return { prio: 1, versuch, sortierung: -erstelltAm }
+  if (letzte.ergebnis === "rueckruf") {
+    if (echte.filter((z) => z.ergebnis === "rueckruf").length > MAX_RUECKRUFE) return null
+    const um = letzte.rueckruf_um ? Date.parse(letzte.rueckruf_um) : Date.parse(letzte.geholt_am) + ABSTAND_MS
+    return um <= now ? { prio: 0, versuch, sortierung: um } : null
+  }
+  // Abgebrochene Anrufe ohne Ergebnis zählen wie ein technischer Fehler.
+  const ohneErfolg = echte.filter((z) => NICHT_ERREICHT.has(z.ergebnis ?? "fehler")).length
+  if (ohneErfolg >= MAX_NICHT_ERREICHT) return null
+  const zuletzt = Date.parse(letzte.geholt_am)
+  if (now - zuletzt < ABSTAND_MS) return null
+  return { prio: 2, versuch, sortierung: zuletzt }
+}
+
+// Anrufzeit: Montag bis Freitag, 9 bis 19 Uhr deutscher Zeit.
+export function inAnrufzeit(now: Date = new Date()): boolean {
+  const teile = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", weekday: "short", hour: "2-digit", hour12: false }).formatToParts(now)
+  const tag = teile.find((t) => t.type === "weekday")?.value
+  const stunde = Number(teile.find((t) => t.type === "hour")?.value)
+  return !["Sat", "Sun"].includes(tag ?? "") && stunde >= 9 && stunde < 19
+}
+
+// Telefonnummer als +49… (nur deutsche Nummern), sonst null.
+export function telefonE164(roh: string | null | undefined): string | null {
+  if (!roh) return null
+  let n = roh.replace(/[\s()/.\-–]/g, "")
+  if (n.startsWith("00")) n = `+${n.slice(2)}`
+  else if (n.startsWith("0")) n = `+49${n.slice(1)}`
+  else if (/^49\d{9,}$/.test(n)) n = `+${n}`
+  else if (/^1\d{9,10}$/.test(n)) n = `+49${n}`
+  return /^\+49[1-9]\d{7,12}$/.test(n) ? n : null
+}
+
+export interface KiAuftrag {
+  anrufId: string
+  versuch: number
+  kandidat: {
+    id: string
+    vorname: string
+    nachname: string
+    telefon: string
+    ausbildung: string | null
+    stelle: string | null
+    plz: string | null
+    erreichbarkeit: string | null
+    notizen: string | null
+    quelle: string | null
+  }
+}
+
+interface KandidatZeile {
+  id: string
+  first_name: string | null
+  last_name: string | null
+  phone: string | null
+  status: string
+  source: string | null
+  created_at: string
+  custom_fields: Record<string, unknown> | null
+  berufsbild: string | null
+  plz: string | null
+  description: string | null
+  campaigns: { title: string | null } | null
+}
+
+const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null)
+
+// Abgebrochene Anrufe (Bot abgestürzt) freigeben, damit der Kandidat nicht gesperrt bleibt.
+async function alteSperrenAufheben(db: Db): Promise<void> {
+  await db
+    .from("ki_anrufe")
+    .update({ beendet_am: new Date().toISOString(), ergebnis: "fehler", zusammenfassung: "Kein Ergebnis gemeldet (Anruf abgebrochen)." })
+    .is("beendet_am", null)
+    .lt("geholt_am", new Date(Date.now() - SPERRE_MS).toISOString())
+}
+
+export async function warteschlange(db: Db, now = Date.now()): Promise<{ kandidat: KandidatZeile; f: Faelligkeit; telefon: string }[]> {
+  const { data: kandidaten, error } = await db
+    .from("candidates")
+    .select("id, first_name, last_name, phone, status, source, created_at, custom_fields, berufsbild, plz, description, campaigns(title)")
+    .in("status", [...KI_ANRUF_STATUS])
+    .eq("is_demo", false)
+    .not("phone", "is", null)
+    .not("tags", "cs", `{${SAMPLE_TAG}}`)
+  if (error) throw new Error(error.message)
+  const liste = ((kandidaten ?? []) as unknown as KandidatZeile[]).filter((k) => k.source !== "active_sourcing")
+  if (liste.length === 0) return []
+  const ids = liste.map((k) => k.id)
+
+  const zeilen: AnrufZeile[] = []
+  const zuletztVomTeam = new Set<string>()
+  const verlaeufe: { candidate_id: string; content: string | null; created_at: string }[] = []
+  for (let i = 0; i < ids.length; i += 200) {
+    const teil = ids.slice(i, i + 200)
+    const [{ data: anrufe, error: e1 }, { data: verlauf, error: e2 }] = await Promise.all([
+      db.from("ki_anrufe").select("candidate_id, geholt_am, beendet_am, ergebnis, rueckruf_um").in("candidate_id", teil),
+      db
+        .from("candidate_history")
+        .select("candidate_id, content, created_at")
+        .in("candidate_id", teil)
+        .gte("created_at", new Date(now - RUHE_NACH_TEAM_MS).toISOString()),
+    ])
+    if (e1) throw new Error(e1.message)
+    if (e2) throw new Error(e2.message)
+    zeilen.push(...((anrufe ?? []) as AnrufZeile[]))
+    verlaeufe.push(...((verlauf ?? []) as { candidate_id: string; content: string | null; created_at: string }[]))
+  }
+  // Eigene Einträge des Bots zählen nicht: seine Notizen und die Statusänderung, die er im
+  // selben Moment auslöst (höchstens 2 Minuten nach dem Ende eines KI-Anrufs).
+  const botEnden = new Map<string, number[]>()
+  for (const z of zeilen) if (z.beendet_am) botEnden.set(z.candidate_id, [...(botEnden.get(z.candidate_id) ?? []), Date.parse(z.beendet_am)])
+  for (const v of verlaeufe) {
+    const inhalt = String(v.content ?? "")
+    if (inhalt.startsWith(NOTIZ_PREFIX)) continue
+    const t = Date.parse(v.created_at)
+    if (inhalt.startsWith("Status geändert:") && (botEnden.get(v.candidate_id) ?? []).some((ende) => t >= ende - 5_000 && t - ende < 120_000)) continue
+    zuletztVomTeam.add(v.candidate_id)
+  }
+
+  const proKandidat = new Map<string, AnrufZeile[]>()
+  for (const z of zeilen) proKandidat.set(z.candidate_id, [...(proKandidat.get(z.candidate_id) ?? []), z])
+
+  const ergebnis: { kandidat: KandidatZeile; f: Faelligkeit; telefon: string }[] = []
+  for (const k of liste) {
+    const telefon = telefonE164(k.phone)
+    if (!telefon || zuletztVomTeam.has(k.id)) continue
+    const f = faelligkeit(proKandidat.get(k.id) ?? [], now, Date.parse(k.created_at))
+    if (f) ergebnis.push({ kandidat: k, f, telefon })
+  }
+  return ergebnis.sort((a, b) => a.f.prio - b.f.prio || a.f.sortierung - b.f.sortierung)
+}
+
+// Nächsten Kandidaten holen und für 20 Minuten sperren. null: gerade nichts anzurufen.
+export async function naechsterAnruf(db: Db, userId: string, now = new Date()): Promise<{ auftrag: KiAuftrag | null; grund?: string }> {
+  if (!inAnrufzeit(now)) return { auftrag: null, grund: "Außerhalb der Anrufzeit (Mo–Fr 9–19 Uhr)." }
+  await alteSperrenAufheben(db)
+  const liste = await warteschlange(db, now.getTime())
+  for (const { kandidat: k, f, telefon } of liste.slice(0, 5)) {
+    // Der eindeutige Index (offener Anruf je Kandidat) verhindert doppeltes Holen.
+    const { data: anruf, error } = await db
+      .from("ki_anrufe")
+      .insert({ candidate_id: k.id, versuch: f.versuch, status_vorher: k.status, geholt_von: userId })
+      .select("id")
+      .single()
+    if (error || !anruf) continue
+    const felder = k.custom_fields ?? {}
+    return {
+      auftrag: {
+        anrufId: anruf.id as string,
+        versuch: f.versuch,
+        kandidat: {
+          id: k.id,
+          vorname: k.first_name?.trim() ?? "",
+          nachname: k.last_name?.trim() ?? "",
+          telefon,
+          ausbildung: text(felder.ausbildung) ?? k.berufsbild,
+          stelle: k.campaigns?.title ?? null,
+          plz: text(felder.wohnort_plz) ?? k.plz,
+          erreichbarkeit: text(felder.erreichbarkeit),
+          notizen: [text(k.description), text(felder.weitere_antworten)].filter(Boolean).join("\n").slice(0, 800) || null,
+          quelle: k.source,
+        },
+      },
+    }
+  }
+  return { auftrag: null, grund: liste.length ? "Kandidaten gerade gesperrt." : "Niemand anzurufen." }
+}
+
+export async function anrufFreigeben(db: Db, anrufId: string): Promise<{ error: string } | null> {
+  const { data, error } = await db
+    .from("ki_anrufe")
+    .update({ beendet_am: new Date().toISOString(), ergebnis: "freigegeben" })
+    .eq("id", anrufId)
+    .is("beendet_am", null)
+    .select("id")
+  if (error) return { error: error.message }
+  return data?.length ? null : { error: "Anruf nicht gefunden oder schon beendet." }
+}
+
+export interface ErgebnisEingabe {
+  ergebnis: BotErgebnis
+  zusammenfassung?: string | null
+  grund?: string | null
+  dauerSekunden?: number | null
+  sessionId?: string | null
+  // Vereinbarter Rückruf: Zeitpunkt (ISO) und wie die Person ihn genannt hat
+  rueckrufUm?: string | null
+  rueckrufText?: string | null
+  profil?: {
+    plz?: string | null
+    berufsbild?: string | null
+    // Schlüssel wie custom_field_definitions
+    felder?: Record<string, string | null>
+    // Notiz im Format KANDIDATENPROFIL
+    kandidatenprofil?: string | null
+  } | null
+}
+
+export function pruefeEingabe(roh: unknown): ErgebnisEingabe | { error: string } {
+  if (!roh || typeof roh !== "object") return { error: "JSON-Objekt erwartet." }
+  const e = roh as Record<string, unknown>
+  if (!BOT_ERGEBNISSE.includes(e.ergebnis as BotErgebnis)) return { error: `ergebnis muss eines von ${BOT_ERGEBNISSE.join(", ")} sein.` }
+  if (e.rueckrufUm != null && Number.isNaN(Date.parse(String(e.rueckrufUm)))) return { error: "rueckrufUm ist kein Zeitpunkt." }
+  return e as unknown as ErgebnisEingabe
+}
+
+function datumDe(iso: string): string {
+  return new Date(iso).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })
+}
+
+function berlinDatum(d: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(d)
+}
+
+export async function pruefendePerson(db: Db): Promise<string | null> {
+  const { data } = await db.from("agency_settings").select("ki_pruefer_id").not("ki_pruefer_id", "is", null).limit(1).maybeSingle()
+  return (data?.ki_pruefer_id as string | undefined) ?? null
+}
+
+// Profil in den Kandidaten schreiben: Zusatzfelder, PLZ mit Koordinaten, Berufsbild (nur wenn
+// leer oder "sonstige") und die Gesprächsnotiz unten an die Notizen.
+async function profilSchreiben(db: Db, kandidatId: string, profil: NonNullable<ErgebnisEingabe["profil"]>): Promise<string[]> {
+  const [{ data: k }, { data: defs }, berufsbilder] = await Promise.all([
+    db.from("candidates").select("custom_fields, notes, berufsbild").eq("id", kandidatId).single(),
+    db.from("custom_field_definitions").select("key"),
+    fetchBerufsbilder(db as unknown as KernDb),
+  ])
+  if (!k) return []
+  const erlaubt = new Set((defs ?? []).map((d) => d.key as string))
+  const felder: Record<string, unknown> = { ...((k.custom_fields as Record<string, unknown> | null) ?? {}) }
+  const geaendert: string[] = []
+  for (const [key, wert] of Object.entries(profil.felder ?? {})) {
+    const v = text(wert)
+    if (!v || !erlaubt.has(key) || felder[key] === v) continue
+    felder[key] = v
+    geaendert.push(key)
+  }
+  const update: Record<string, unknown> = {}
+  if (geaendert.length) update.custom_fields = felder
+  const plz = text(profil.plz)
+  const geo = plz && /^\d{5}$/.test(plz) ? geocodePlz(plz) : null
+  if (plz && geo) {
+    update.plz = plz
+    update.lat = geo.lat
+    update.lng = geo.lng
+    geaendert.push("PLZ")
+  }
+  const bb = text(profil.berufsbild)
+  if (bb && bb !== k.berufsbild && (!k.berufsbild || k.berufsbild === "sonstige") && berufsbilder.some((b) => b.value === bb)) {
+    update.berufsbild = bb
+    geaendert.push("Berufsbild")
+  }
+  const notiz = text(profil.kandidatenprofil)
+  if (notiz) {
+    const kopf = `— ${NOTIZ_PREFIX} am ${berlinDatum(new Date()).split("-").reverse().join(".")} —`
+    update.notes = [text(k.notes), `${kopf}\n${notiz}`].filter(Boolean).join("\n\n")
+    geaendert.push("Notizen")
+  }
+  if (Object.keys(update).length) {
+    const { error } = await db.from("candidates").update(update).eq("id", kandidatId)
+    if (error) throw new Error(error.message)
+  }
+  return geaendert
+}
+
+// Ergebnis eines Anrufs verarbeiten. userId: Person hinter dem API-Schlüssel des Bots.
+export async function anrufErgebnis(db: Db, userId: string, anrufId: string, e: ErgebnisEingabe): Promise<{ error: string } | { status: string | null }> {
+  const { data: anruf } = await db.from("ki_anrufe").select("id, candidate_id, versuch, beendet_am").eq("id", anrufId).maybeSingle()
+  if (!anruf) return { error: "Anruf nicht gefunden." }
+  if (anruf.beendet_am) return { error: "Ergebnis wurde schon gemeldet." }
+  const kandidatId = anruf.candidate_id as string
+  const now = new Date()
+  // Gesprochen, aber "sonstiges" ohne Gesprächsdauer: wie nicht erreicht behandeln.
+  const ergebnis: BotErgebnis = e.ergebnis === "sonstiges" && !e.dauerSekunden ? "nicht_erreicht" : e.ergebnis
+  const rueckrufUm = ergebnis === "rueckruf" ? (e.rueckrufUm ? new Date(e.rueckrufUm) : new Date(now.getTime() + 24 * 3600_000)) : null
+
+  const { error: updErr } = await db
+    .from("ki_anrufe")
+    .update({
+      beendet_am: now.toISOString(),
+      ergebnis,
+      rueckruf_um: rueckrufUm?.toISOString() ?? null,
+      dauer_sekunden: e.dauerSekunden ?? null,
+      zusammenfassung: text(e.zusammenfassung) ?? text(e.grund),
+      session_id: e.sessionId ?? null,
+    })
+    .eq("id", anrufId)
+  if (updErr) return { error: updErr.message }
+
+  const kern = db as unknown as KernDb
+  const { data: k } = await db.from("candidates").select("first_name, last_name, phone, status").eq("id", kandidatId).single()
+  const name = `${k?.first_name ?? ""} ${k?.last_name ?? ""}`.trim()
+  const zusammenfassung = text(e.zusammenfassung) ?? text(e.grund) ?? ""
+  let neuerStatus: string | null = null
+  const zeilen = [`${NOTIZ_PREFIX} (Versuch ${anruf.versuch}): ${ERGEBNIS_LABEL[ergebnis]}${e.dauerSekunden ? `, ${Math.round(e.dauerSekunden / 60) || 1} Min.` : ""}`]
+  // Nur wenn sie mehr sagt als das Ergebnis selbst (etwa "Mailbox").
+  if (zusammenfassung && zusammenfassung.toLowerCase().replace(/[.!]$/, "") !== ERGEBNIS_LABEL[ergebnis].toLowerCase()) zeilen.push(zusammenfassung)
+
+  if (GESPROCHEN.has(ergebnis) || ergebnis === "mitarbeiter_gewuenscht") {
+    if (e.profil) {
+      const geaendert = await profilSchreiben(db, kandidatId, e.profil)
+      if (geaendert.length) zeilen.push(`Ins Profil übernommen: ${geaendert.join(", ")}.`)
+    }
+  }
+
+  if (GESPROCHEN.has(ergebnis)) {
+    neuerStatus = "in_pruefung"
+    zeilen.push("Status „In Prüfung“ – bitte Profil prüfen und den Status setzen.")
+  } else if (ergebnis === "mitarbeiter_gewuenscht") {
+    neuerStatus = "in_kontakt"
+    const pruefer = (await pruefendePerson(db)) ?? userId
+    const wunsch = text(e.rueckrufText) ?? (e.rueckrufUm ? datumDe(e.rueckrufUm) : null)
+    const aufgabe = await createTask(kern, userId, {
+      title: `Bewerber anrufen – ${name || "Kandidat"} möchte mit einer Kollegin sprechen`,
+      description: [
+        `${name} hat im KI-Anruf gesagt, dass sie/er das Vorgespräch lieber mit einem Menschen führen möchte.`,
+        `Telefon: ${k?.phone ?? "–"}`,
+        `Gewünschte Zeit: ${wunsch ?? "nicht genannt"}`,
+        zusammenfassung,
+      ].filter(Boolean).join("\n"),
+      assignee: { assigned_to: pruefer, assigned_team: null },
+      candidate_id: kandidatId,
+      due_date: berlinDatum(e.rueckrufUm && Date.parse(e.rueckrufUm) > now.getTime() ? new Date(e.rueckrufUm) : now),
+    })
+    if ("error" in aufgabe) console.error("[ki-anrufe] Aufgabe fehlgeschlagen:", aufgabe.error)
+    zeilen.push(`Wunschzeit: ${wunsch ?? "nicht genannt"}. Aufgabe zum Rückruf angelegt; der Bot ruft nicht mehr an.`)
+  } else if (ergebnis === "rueckruf") {
+    zeilen.push(`Der Bot ruft am ${datumDe(rueckrufUm!.toISOString())} wieder an${text(e.rueckrufText) ? ` (gewünscht: ${text(e.rueckrufText)})` : ""}.`)
+  } else {
+    // Nicht erreicht: neue Leads auf "nicht erreicht", nach dem letzten Versuch Schluss.
+    if (k?.status === "neu") neuerStatus = "nicht_erreicht"
+    const { data: alle } = await db.from("ki_anrufe").select("ergebnis").eq("candidate_id", kandidatId)
+    const ohneErfolg = (alle ?? []).filter((z) => NICHT_ERREICHT.has((z.ergebnis as string) ?? "fehler")).length
+    zeilen[0] = `${NOTIZ_PREFIX} (Versuch ${ohneErfolg}/${MAX_NICHT_ERREICHT}): ${ERGEBNIS_LABEL[ergebnis]}`
+    if (ohneErfolg >= MAX_NICHT_ERREICHT) zeilen.push(`${MAX_NICHT_ERREICHT} Versuche ohne Erfolg – der Bot ruft nicht mehr an.`)
+  }
+
+  await addCandidateNote(kern, userId, kandidatId, zeilen.join("\n"))
+  if (neuerStatus && neuerStatus !== k?.status) {
+    const r = await setCandidateStatus(kern, userId, kandidatId, neuerStatus)
+    if ("error" in r) return { error: r.error }
+  }
+  return { status: neuerStatus }
+}
