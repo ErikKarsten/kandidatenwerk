@@ -7,6 +7,9 @@
 //   automatisch vorqualifiziert) - das Profil prüft jemand aus dem Team (agency_settings.ki_pruefer_id).
 // - Möchte die Person lieber mit einem Menschen sprechen: Aufgabe mit Mail an die prüfende
 //   Person, Status "in Kontakt", der Bot ruft nicht mehr an.
+// - Status, die der Bot setzt (Noah, 02.12.2026, Paket 120): "in Prüfung" (Profil aufgenommen
+//   bzw. gesprochen), "abgelehnt" (die Person hat selbst kein Interesse - ohne Absage-Mail),
+//   "nicht erreicht" (nur von "neu" aus). "2x nicht erreicht + Mail" setzt nur ein Mensch.
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@/types/database"
 import { addCandidateNote, createTask, setCandidateStatus } from "@/lib/kern"
@@ -43,11 +46,48 @@ export const BOT_ERGEBNISSE = [
 ] as const
 export type BotErgebnis = (typeof BOT_ERGEBNISSE)[number]
 
-// Mit der Person gesprochen: Status "in Prüfung", der Bot ruft nicht mehr an.
+// Mit der Person gesprochen: Status "in Prüfung" bzw. "abgelehnt", der Bot ruft nicht mehr an.
 const GESPROCHEN = new Set<string>(["profil_aufgenommen", "nicht_auf_suche", "kein_interesse", "do_not_call", "sonstiges"])
 // Endgültig: nie wieder anrufen, auch wenn der Status später zurückgesetzt wird.
 const ENDGUELTIG = new Set<string>([...GESPROCHEN, "mitarbeiter_gewuenscht"])
 const NICHT_ERREICHT = new Set<string>(["nicht_erreicht", "voicemail", "fehler"])
+// Die Person will selbst nicht (mehr): "abgelehnt" statt Prüfung.
+export const SELBST_ABGESAGT = new Set<string>(["kein_interesse", "do_not_call"])
+
+// Status nach einem Anruf (null: unverändert).
+export function statusNachAnruf(ergebnis: BotErgebnis, statusVorher: string | null | undefined): string | null {
+  if (SELBST_ABGESAGT.has(ergebnis)) return "abgelehnt"
+  if (GESPROCHEN.has(ergebnis)) return "in_pruefung"
+  if (ergebnis === "mitarbeiter_gewuenscht") return "in_kontakt"
+  // Nicht erreicht: nur "neu" wird zu "nicht erreicht"; technische Fehler ändern nichts.
+  if ((ergebnis === "nicht_erreicht" || ergebnis === "voicemail") && statusVorher === "neu") return "nicht_erreicht"
+  return null
+}
+
+// Absage-Mail ("wir haben uns für einen anderen Kandidaten entschieden") passt nicht, wenn die
+// Person selbst abgesagt hat: aktive Automatisierungen "Status → abgelehnt" ihrer Kampagnen als
+// übersprungen vermerken, bevor der Status gesetzt wird. Liefert die Anzahl.
+export async function absageMailUeberspringen(db: Db, kandidatId: string): Promise<number> {
+  const [{ data: k }, { data: zu }] = await Promise.all([
+    db.from("candidates").select("campaign_id").eq("id", kandidatId).maybeSingle(),
+    db.from("client_assignments").select("campaign_id").eq("candidate_id", kandidatId).is("removed_at", null),
+  ])
+  const kampagnen = [k?.campaign_id, ...(zu ?? []).map((z) => z.campaign_id)].filter((id): id is string => !!id)
+  if (!kampagnen.length) return 0
+  const { data: autos } = await db
+    .from("campaign_automations")
+    .select("id")
+    .in("campaign_id", kampagnen)
+    .eq("active", true)
+    .eq("trigger", "status_change")
+    .eq("trigger_status", "abgelehnt")
+  let n = 0
+  for (const a of autos ?? []) {
+    const { error } = await db.from("campaign_automation_runs").insert({ automation_id: a.id, candidate_id: kandidatId, status: "ki_uebersprungen" })
+    if (!error) n++
+  }
+  return n
+}
 
 export const ERGEBNIS_LABEL: Record<BotErgebnis, string> = {
   profil_aufgenommen: "Profil aufgenommen",
@@ -425,11 +465,13 @@ export async function anrufErgebnis(db: Db, userId: string, anrufId: string, e: 
     }
   }
 
-  if (GESPROCHEN.has(ergebnis)) {
-    neuerStatus = "in_pruefung"
+  neuerStatus = statusNachAnruf(ergebnis, k?.status)
+  if (neuerStatus === "abgelehnt") {
+    const n = k?.status === "abgelehnt" ? 0 : await absageMailUeberspringen(db, kandidatId)
+    zeilen.push(`Status „Abgelehnt“ – die Person hat selbst kein Interesse${n ? " (ohne Absage-Mail)" : ""}.`)
+  } else if (GESPROCHEN.has(ergebnis)) {
     zeilen.push("Status „In Prüfung“ – bitte Profil prüfen und den Status setzen.")
   } else if (ergebnis === "mitarbeiter_gewuenscht") {
-    neuerStatus = "in_kontakt"
     const pruefer = (await pruefendePerson(db)) ?? userId
     const wunsch = text(e.rueckrufText) ?? (e.rueckrufUm ? datumDe(e.rueckrufUm) : null)
     const aufgabe = await createTask(kern, userId, {
@@ -449,8 +491,7 @@ export async function anrufErgebnis(db: Db, userId: string, anrufId: string, e: 
   } else if (ergebnis === "rueckruf") {
     zeilen.push(`Der Bot ruft am ${datumDe(rueckrufUm!.toISOString())} wieder an${text(e.rueckrufText) ? ` (gewünscht: ${text(e.rueckrufText)})` : ""}.`)
   } else {
-    // Nicht erreicht: neue Leads auf "nicht erreicht", nach dem letzten Versuch Schluss.
-    if (k?.status === "neu") neuerStatus = "nicht_erreicht"
+    // Nicht erreicht: nach dem letzten Versuch Schluss (Status siehe statusNachAnruf).
     const { data: alle } = await db.from("ki_anrufe").select("ergebnis").eq("candidate_id", kandidatId)
     const ohneErfolg = (alle ?? []).filter((z) => NICHT_ERREICHT.has((z.ergebnis as string) ?? "fehler")).length
     zeilen[0] = `${NOTIZ_PREFIX} (Versuch ${ohneErfolg}/${MAX_NICHT_ERREICHT}): ${ERGEBNIS_LABEL[ergebnis]}`

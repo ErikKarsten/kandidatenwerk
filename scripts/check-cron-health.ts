@@ -35,6 +35,7 @@ const MAX_AGE_MINUTES: Record<string, number> = {
   "sample-feed": 180, // stündlich (Paket 76)
   "cv-werdegang": 30, // alle 5 Min. (Paket 83)
   "task-reminders": 1800, // täglich 06:00 UTC, Wächter läuft ebenfalls täglich (mit GitHub-Verzögerung)
+  "ki-tagesbericht": 180, // stündlich (Paket 120), Mail nur werktags um 19 Uhr deutscher Zeit
   "ki-pruefung": 1800, // täglich 06:00 UTC (Paket 118), am Wochenende ohne Mail, aber mit Lauf
 }
 

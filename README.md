@@ -58,6 +58,7 @@ npm run deploy               # opennextjs-cloudflare build + deploy
 | Kanzleistelle24-Sync | stündlich | Cloudflare Cron → `/api/cron/sync-kanzleistelle` |
 | Erinnerung an fällige Aufgaben | täglich 06:00 UTC | Cloudflare Cron → `/api/cron/task-reminders` |
 | Liste „In Prüfung“ (KI-Anrufe) an die prüfende Person | werktags 06:00 UTC | Cloudflare Cron → `/api/cron/ki-pruefung` |
+| Tagesbericht KI-Anrufe (alle Anrufe des Tages, wer nicht erreicht wurde) | stündlich, Mail werktags 19 Uhr deutscher Zeit | Cloudflare Cron → `/api/cron/ki-tagesbericht` |
 | Cron-Wächter | täglich | GitHub Actions (`scripts/check-cron-health.ts`) |
 | Kampagnen-Rematch | täglich | GitHub Actions |
 | Dublettenprüfung | täglich | GitHub Actions |
@@ -77,6 +78,8 @@ Der Telefon-Bot (Repo „ki voice agent“, `npm run bewerber-anrufe`) ruft Bewe
 - **Nicht erreicht:** Es entsteht eine Verlaufsnotiz je Versuch. „Neu“ wird zu „Nicht erreicht“.
 - **Bewerbertelefonie** (Paket 119, Seitenleiste → KI-Anrufe, `/dashboard/bewerbertelefonie`) zeigt Anrufe, Gespräche, Erreichbarkeit, Gesprächsdauer und Ergebnisse je Zeitraum. Jedes Gespräch ist mit Mitschrift, Profil und Aufnahme gespeichert; die Aufnahmen liegen als MP3 im privaten Bucket `ki-anrufe`.
 - Die Seitenleiste zeigt „In Prüfung“ mit Zähler. Werktags um 06:00 UTC geht eine Mail mit allen Kandidaten „In Prüfung“ an die prüfende Person (`/api/cron/ki-pruefung`).
+- Werktags um 19 Uhr deutscher Zeit kommt ein Tagesbericht an die prüfende Person und an den Inhaber des API-Schlüssels, mit dem der Bot läuft (`/api/cron/ki-tagesbericht`): Gespräche nach Ergebnis, Rückrufe, wer nicht erreicht wurde (mit Versuch n/3 – nach dem dritten Versuch entscheidet ein Mensch) und die Größe der Warteschlange. Ohne Anrufe am Tag keine Mail.
+- Status, die der Bot setzt (Paket 120): „In Prüfung“ nach einem Gespräch, „Abgelehnt“ wenn die Person selbst kein Interesse hat (ohne Absage-Mail), „Nicht erreicht“ nur aus „Neu“. „2x nicht erreicht + Mail“ setzt nur ein Mensch.
 
 | Aufruf | Zweck |
 |---|---|

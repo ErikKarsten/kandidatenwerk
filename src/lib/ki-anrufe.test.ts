@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { ABSTAND_MS, faelligkeit, inAnrufzeit, pruefeEingabe, SPERRE_MS, telefonE164, type AnrufZeile } from "./ki-anrufe"
+import { ABSTAND_MS, faelligkeit, inAnrufzeit, pruefeEingabe, SPERRE_MS, statusNachAnruf, telefonE164, type AnrufZeile } from "./ki-anrufe"
+import { buildTagesberichtHtml, sendKiTagesbericht, type TagesberichtZeile } from "./cron/ki-tagesbericht"
 import { buildPruefungHtml } from "./cron/ki-pruefung"
 
 const NOW = Date.parse("2026-12-02T10:00:00Z")
@@ -70,5 +71,58 @@ describe("KI-Anrufe: Warteschlange (Paket 118)", () => {
     expect(html).toContain("Inna &lt;Test&gt;")
     expect(html).toContain("Steuerfachangestellte · KI-Anruf · seit 01.12.2026")
     expect(html).toContain("status=in_pruefung")
+  })
+})
+
+describe("KI-Anrufe: Status nach dem Anruf (Paket 120)", () => {
+  it("Gespräch -> in Prüfung, kein Interesse -> abgelehnt, Mensch gewünscht -> in Kontakt", () => {
+    expect(statusNachAnruf("profil_aufgenommen", "nicht_erreicht")).toBe("in_pruefung")
+    expect(statusNachAnruf("sonstiges", "neu")).toBe("in_pruefung")
+    expect(statusNachAnruf("kein_interesse", "neu")).toBe("abgelehnt")
+    expect(statusNachAnruf("do_not_call", "nicht_erreicht_mail")).toBe("abgelehnt")
+    expect(statusNachAnruf("mitarbeiter_gewuenscht", "neu")).toBe("in_kontakt")
+  })
+  it("nicht erreicht nur aus 'neu', nie '+ Mail'", () => {
+    expect(statusNachAnruf("nicht_erreicht", "neu")).toBe("nicht_erreicht")
+    expect(statusNachAnruf("voicemail", "neu")).toBe("nicht_erreicht")
+    expect(statusNachAnruf("voicemail", "nicht_erreicht")).toBeNull()
+    expect(statusNachAnruf("nicht_erreicht", "nicht_erreicht_mail")).toBeNull()
+    expect(statusNachAnruf("fehler", "neu")).toBeNull()
+    expect(statusNachAnruf("rueckruf", "neu")).toBeNull()
+  })
+})
+
+describe("KI-Anrufe: Tagesbericht (Paket 120)", () => {
+  const zeile = (z: Partial<TagesberichtZeile>): TagesberichtZeile => ({
+    id: "a", candidate_id: "c", versuch: 1, geholt_am: "2026-12-02T10:00:00Z", beendet_am: "2026-12-02T10:05:00Z", ergebnis: "nicht_erreicht",
+    dauer_sekunden: null, zusammenfassung: null, stimme: null, aufnahme_pfad: null, rueckruf_um: null, name: "Testa Muster", ohneErfolgGesamt: 1, ...z,
+  })
+  it("gruppiert Gespräche und markiert den dritten erfolglosen Versuch", () => {
+    const html = buildTagesberichtHtml(
+      [
+        zeile({ id: "1", candidate_id: "k1", ergebnis: "profil_aufgenommen", dauer_sekunden: 240, name: "Anna <A>", zusammenfassung: "Sucht Teilzeit" }),
+        zeile({ id: "2", candidate_id: "k2", ergebnis: "kein_interesse", dauer_sekunden: 30, name: "Bernd B" }),
+        zeile({ id: "3", candidate_id: "k3", ergebnis: "voicemail", name: "Clara C", ohneErfolgGesamt: 3 }),
+        zeile({ id: "4", candidate_id: "k4", ergebnis: "nicht_erreicht", name: "Dora D", ohneErfolgGesamt: 1 }),
+      ],
+      "2026-12-02",
+      42
+    )
+    expect(html).toContain("4 Anrufe, davon 2 Gespräche (50 %)")
+    expect(html).toContain("Noch in der Warteschlange: 42")
+    expect(html).toContain("Profil aufgenommen → „In Prüfung“ (1)")
+    expect(html).toContain("Anna &lt;A&gt;")
+    expect(html).toContain("Kein Interesse → „Abgelehnt“ (1)")
+    expect(html).toContain("Nicht erreicht (2)")
+    expect(html).toContain("Versuch 3/3")
+    expect(html).toContain("Der Bot ruft nicht mehr an")
+    expect(html).toContain("Versuch 1/3")
+    expect(html).toContain("von=2026-12-02&bis=2026-12-02")
+    expect(html).not.toContain("Rückruf vereinbart")
+  })
+  it("schickt nur werktags um 19 Uhr deutscher Zeit", async () => {
+    const db = {} as never
+    expect((await sendKiTagesbericht(db, new Date("2026-12-02T12:00:00Z"))).skipped).toMatch(/19 Uhr/)
+    expect((await sendKiTagesbericht(db, new Date("2026-12-05T18:00:00Z"))).skipped).toBe("Wochenende")
   })
 })
