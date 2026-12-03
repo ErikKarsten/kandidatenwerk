@@ -98,19 +98,26 @@ export async function processMetaLead(
 
   if (!email) return { status: "skipped_no_email" }
 
-  // 2. Per E-Mail bekannt (z.B. schon von Leadtable importiert) -> keinen zweiten
-  // Kandidaten anlegen, sondern nur die meta_lead_id nachtragen, damit künftige Läufe
-  // diesen Lead direkt per ID erkennen statt jedes Mal erneut per E-Mail zu suchen.
-  // Dieselbe E-Mail kann mehrfach vorkommen (Dubletten) - dann der älteste Eintrag, statt
-  // mit "multiple rows" abzubrechen; der Lead käme sonst nie an (Paket 116).
+  // 2. Per E-Mail bekannt. Erneute Bewerbung über eine ANDERE Kampagne wird als eigener
+  // Kandidat in dieser Kampagne angelegt (Paket 122) - vorher blieb sie unsichtbar (zwei
+  // Zweitbewerbungen über Grone & Krull bzw. KS24 Niederbayern am 03.12.). Kein
+  // zweiter Eintrag nur, wenn die Person schon in DIESER Kampagne steht, oder wenn eine
+  // Kanzlei-Kampagne einen Kandidaten ohne Kampagne übernimmt (Paket 93).
+  // Dieselbe E-Mail kann mehrfach vorkommen (Dubletten, Paket 116) - daher alle Einträge.
   const { data: byEmailRows, error: emailLookupError } = await supabase
     .from("candidates")
-    .select("id, meta_lead_id, campaign_id")
+    .select("id, meta_lead_id, campaign_id, status, created_at")
     .eq("email", email)
     .order("created_at", { ascending: true })
-    .limit(1)
+    .limit(50)
   if (emailLookupError) throw new Error(emailLookupError.message)
-  const existingByEmail = byEmailRows?.[0] ?? null
+  const emailTreffer = byEmailRows ?? []
+  const inDieserKampagne = emailTreffer.find((r) => r.campaign_id === campaign.id)
+  const aeltester = emailTreffer[0]
+  const existingByEmail =
+    inDieserKampagne ?? (aeltester && !aeltester.campaign_id && campaign.kind === "kanzlei" ? aeltester : null)
+  // Person ist schon da, aber in einer anderen Kampagne: neuer Eintrag, Hinweis auf den früheren.
+  const frueher = existingByEmail ? null : (emailTreffer[emailTreffer.length - 1] ?? null)
 
   if (existingByEmail) {
     if (!existingByEmail.meta_lead_id) {
@@ -240,6 +247,26 @@ export async function processMetaLead(
       .filter(Boolean)
       .join(" "),
   })
+
+  if (frueher) {
+    const { data: alt } = frueher.campaign_id
+      ? await supabase.from("campaigns").select("title").eq("id", frueher.campaign_id).maybeSingle()
+      : { data: null }
+    const wo = alt?.title ? `Kampagne „${alt.title}“` : "ohne Kampagne"
+    const seit = new Date(frueher.created_at).toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" })
+    await supabase.from("candidate_history").insert([
+      {
+        candidate_id: inserted.id,
+        type: "note",
+        content: `Erneute Bewerbung: Dieselbe E-Mail ist schon seit ${seit} in Kandidatenwerk (${wo}, Status „${frueher.status}“). Bei Bedarf als Dublette zusammenführen.`,
+      },
+      {
+        candidate_id: frueher.id,
+        type: "note",
+        content: `Erneut beworben über „${campaign.title}“ – dort als neuer Kandidat angelegt.`,
+      },
+    ])
+  }
 
   // Eigene Kampagne einer Kanzlei (Paket 93): Stand aus Leadtable übernehmen, falls das
   // Team den Lead dort schon bearbeitet hat. Fehler hier verhindern die Anlage nicht.

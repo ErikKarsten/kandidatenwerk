@@ -19,7 +19,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@/types/database"
-import { extractMetaContactFields, fetchMetaLeadsForForm, fetchFormDirectory, type MetaFormInfo, type MetaLead } from "@/lib/meta-ads-client"
+import { fetchMetaLeadsForForm, fetchFormDirectory, type MetaFormInfo, type MetaLead } from "@/lib/meta-ads-client"
 import { processMetaLead } from "@/lib/meta-leads-sync-shared"
 import { kampagneFuerLead, offeneFormulareMelden, type OffenesFormular } from "@/lib/lead-zuordnung"
 import { isKs24Campaign } from "@/lib/meta-campaigns-parse"
@@ -274,13 +274,6 @@ async function formulareOhneKampagne(
       }
     }
     offeneLeads = offeneLeads.filter((l) => !/dummy data for/i.test(JSON.stringify(l.field_data)))
-    // Person schon in Kandidatenwerk (z. B. über eine andere Anzeige): kein Alarm.
-    if (offeneLeads.length) {
-      const mails = offeneLeads.map((l) => extractMetaContactFields(l.field_data).email?.trim().toLowerCase()).filter((m): m is string => !!m)
-      const { data: vorhanden } = mails.length ? await supabase.from("candidates").select("email").in("email", mails) : { data: [] }
-      const da = new Set((vorhanden ?? []).map((r) => r.email?.toLowerCase()))
-      offeneLeads = offeneLeads.filter((l) => !da.has(extractMetaContactFields(l.field_data).email?.trim().toLowerCase() ?? ""))
-    }
     if (offeneLeads.length) {
       offen.push({ formId, formName: form.name, pageName: form.pageName, leads: offeneLeads.length, letzterLead: offeneLeads.map((l) => l.created_time).sort().pop()! })
     } else ohneOffene.push(formId)
