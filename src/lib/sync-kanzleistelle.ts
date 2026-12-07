@@ -138,12 +138,17 @@ export async function syncApplicationsFromKanzleistelle(limit?: number): Promise
       // Kandidaten an. Ohne E-Mail (null/leer) ist kein Abgleich möglich - dann wie
       // bisher immer neu anlegen.
       if (application.email) {
-        const { data: existingByEmail, error: emailLookupError } = await kandidatenwerk
+        // Mehrere Treffer sind normal (Paket 122: Zweitbewerbung über eine andere
+        // Kampagne = eigener Kandidat). maybeSingle() brach dann mit "multiple rows" ab
+        // und die Bewerbung hing bei jedem Lauf fest (Paket 124) - daher Liste, neuester zuerst.
+        const { data: byEmail, error: emailLookupError } = await kandidatenwerk
           .from("candidates")
           .select("id")
           .eq("email", application.email)
-          .maybeSingle()
+          .order("created_at", { ascending: false })
+          .limit(50)
         if (emailLookupError) throw new Error(emailLookupError.message)
+        const existingByEmail = byEmail?.[0] ?? null
 
         if (existingByEmail) {
           // In der Kanzleistelle-DB ist applications.kandidatenwerk_candidate_id
@@ -155,7 +160,7 @@ export async function syncApplicationsFromKanzleistelle(limit?: number): Promise
           const { data: alreadyLinked, error: linkedLookupError } = await kanzleistelle
             .from("applications")
             .select("id")
-            .eq("kandidatenwerk_candidate_id", existingByEmail.id)
+            .in("kandidatenwerk_candidate_id", (byEmail ?? []).map((c) => c.id))
             .limit(1)
             .maybeSingle()
           if (linkedLookupError) throw new Error(linkedLookupError.message)
