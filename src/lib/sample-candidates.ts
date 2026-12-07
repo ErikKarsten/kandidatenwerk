@@ -160,15 +160,30 @@ const FIELD_PROMPT: Record<SampleField, {
     ausbildungBeispiel: "Rechtsanwaltsfachangestellte 2012, Rechtsfachwirtin 2017",
     aktuelleKanzlei: "",
   },
+  // Paket 123: Rechtsanwält:innen - Volljurist:innen mit Zulassung, Rechtsgebiete statt ReFa-Alltag.
+  anwalt: {
+    system: "Du erstellst fiktive Beispieldaten für eine Recruiting-Software für Rechtsanwaltskanzleien. Alle Personen sind frei erfunden.",
+    kanzlei: "Rechtsanwaltskanzlei",
+    kanzleien: "Rechtsanwaltskanzleien",
+    herkunft:
+      "- Alle haben Rechtswissenschaften an einer deutschen Universität studiert, das Referendariat absolviert und arbeiten seit der Zulassung ausschließlich als angestellte Anwält:innen in Rechtsanwaltskanzleien - keine Steuerkanzleien, keine Rechtsabteilungen von Unternehmen, keine Justiz. Bei Jüngeren steht das Referendariat (Stationen bei Gericht, Staatsanwaltschaft und in einer Kanzlei) als eigene Station im Werdegang.",
+    mandanten: "- Rechtsgebiete je Station passend und realistisch (z. B. Arbeitsrecht, Familienrecht, Miet- und WEG-Recht, Verkehrsrecht, Erbrecht, Handels- und Gesellschaftsrecht, Vertragsrecht) - keine Mandantennamen, keine konkreten Fälle.",
+    aufgaben:
+      "- Aufgaben stammen aus dem Alltag einer angestellten Rechtsanwältin / eines angestellten Rechtsanwalts, z. B. Mandantengespräche und Beratung, eigenständige Bearbeitung eines Dezernats, Schriftsätze und Klagen, Vertragsentwürfe und -prüfung, Vertretung in Gerichtsverhandlungen, außergerichtliche Verhandlungen und Vergleiche, rechtliche Stellungnahmen und Gutachten, Abrechnung nach RVG oder Honorarvereinbarung, bei Erfahrenen Mandatsakquise und Betreuung von Referendar:innen. Keine Aufgaben von Rechtsanwaltsfachangestellten als Schwerpunkt (Fristenkalender, Posteingang, Mahnverfahren) und keine steuerlichen oder buchhalterischen Aufgaben.",
+    software: (hint) => `- Kanzleisoftware: Die angegebene Anwaltssoftware (${hint("RA-MICRO")}, ${hint("Advoware")} oder ${hint("DATEV Anwalt")}) zieht sich durch datev_erfahrung, Beschreibung und Werdegang; dazu immer das beA. In datev_erfahrung steht, mit welcher Anwaltssoftware die Person arbeitet.`,
+    ausbildungBeispiel: "Erstes Staatsexamen 2014, Zweites Staatsexamen 2016, Zulassung als Rechtsanwältin 2016, Fachanwältin für Arbeitsrecht 2021",
+    aktuelleKanzlei: "",
+  },
 }
 
 // Qualifikation je Berufsbild (Paket 71): Die Person hat sie heute bereits - ein
 // "Steuerberater" ist bestellt, kein Steuerfachangestellter mit Fortbildungsplänen.
-export type QualificationKind = "steuerberater" | "steuerfachwirt" | "bilanzbuchhalter" | "lohnbuchhalter" | "finanzbuchhalter" | "steuerfachangestellte" | "rechtsanwaltsfachangestellte" | "sonstige"
+export type QualificationKind = "steuerberater" | "steuerfachwirt" | "bilanzbuchhalter" | "lohnbuchhalter" | "finanzbuchhalter" | "steuerfachangestellte" | "rechtsanwaltsfachangestellte" | "rechtsanwalt" | "sonstige"
 
 export function qualificationKind(berufsbild: string): QualificationKind {
   const b = berufsbild.toLowerCase()
   if (sampleField(b) === "recht") return "rechtsanwaltsfachangestellte"
+  if (sampleField(b) === "anwalt") return "rechtsanwalt"
   if (/steuerberater/.test(b)) return "steuerberater"
   if (/steuerfachwirt/.test(b)) return "steuerfachwirt"
   if (/bilanzbuchhalter/.test(b)) return "bilanzbuchhalter"
@@ -194,6 +209,8 @@ function qualificationRule(kind: QualificationKind, label: string): string {
       return "Alle haben die Ausbildung zur/zum Steuerfachangestellten heute bereits abgeschlossen (mit Jahr) und arbeiten seitdem als Steuerfachangestellte:r. Eine Fortbildung zum Steuerfachwirt darf geplant sein, nie zum Bilanzbuchhalter."
     case "rechtsanwaltsfachangestellte":
       return "Alle haben die Ausbildung zur/zum Rechtsanwaltsfachangestellten (oder Rechtsanwalts- und Notarfachangestellten) heute bereits abgeschlossen (mit Jahr) und arbeiten seitdem als Rechtsanwaltsfachangestellte:r in Rechtsanwaltskanzleien. Eine Fortbildung zum geprüften Rechtsfachwirt darf geplant oder abgeschlossen sein."
+    case "rechtsanwalt":
+      return "Alle sind heute bereits zugelassene Rechtsanwältinnen bzw. Rechtsanwälte: Studium der Rechtswissenschaften, Erstes und Zweites Staatsexamen und Zulassung zur Rechtsanwaltschaft (alle mit Jahr, Zulassung mindestens ein Jahr zurück). Aktuelle Position: angestellte:r Rechtsanwältin/Rechtsanwalt in einer Rechtsanwaltskanzlei. Mindestens 27 Jahre alt. Erfahrene dürfen einen Fachanwaltstitel haben (mit Jahr). Keine laufenden oder geplanten Examen."
     default:
       return `Alle haben die Qualifikation "${label}" heute bereits abgeschlossen (mit Jahr) und arbeiten aktuell als ${label}.`
   }
@@ -214,9 +231,11 @@ export function sampleProblems(s: Pick<SampleCandidate, "werdegang" | "felder"> 
     steuerfachwirt: /steuerfachwirt/i,
     bilanzbuchhalter: /bilanzbuchhalter/i,
     rechtsanwaltsfachangestellte: /rechtsanwalts(- und notar)?fachangestellte|rechtsfachwirt/i,
+    // \b: „Rechtsanwaltskanzlei“ oder „Rechtsanwaltsfachangestellte“ zählen nicht.
+    rechtsanwalt: /rechtsanw(alt|ältin|älte)\b|anwält(in)?\b|staatsexamen|fachanw/i,
   }
   // Paket 103: Lebenslauf aus der falschen Kanzleiwelt (Steuer-Aufgaben bei ReFa).
-  if (sampleField(berufsbild) === "recht" && /steuerkanzlei|steuerberatung|lohnbuchhaltung|lohn- und gehalt|finanzbuchhaltung|jahresabschl|steuererklärung|unternehmen online|lodas/i.test(werdegang))
+  if (sampleField(berufsbild) !== "steuer" && /steuerkanzlei|steuerberatung|lohnbuchhaltung|lohn- und gehalt|finanzbuchhaltung|jahresabschl|steuererklärung|unternehmen online|lodas/i.test(werdegang))
     problems.push("Werdegang mit Steuer-Aufgaben")
   const need = strict[qualificationKind(berufsbild)]
   if (need) {
@@ -265,7 +284,7 @@ export function buildSamplePrompt(berufsbildLabel: string, people: SamplePerson[
       : []),
     ...(extra ? [`- Zusätzliche Vorgaben des Vertriebs (unbedingt berücksichtigen): ${extra}`] : []),
     // Ohne Namen - sonst stünde er im anonymisierten Modus trotzdem in der Beschreibung.
-    `- beschreibung: 2-3 Sätze Kurzprofil aus Sicht des Recruiters, sachlich, ohne den Namen der Person (z. B. "${berufsbildLabel}, 29 Jahre, ..."). Danach eine Leerzeile, die Zeile "Stationen der letzten zehn Jahre:" und je Station eine Zeile "JJJJ – heute: Position, ${f.kanzlei} ca. N Mitarbeitende – Schwerpunkt der Aufgaben" bzw. "JJJJ – JJJJ: ...", neueste zuerst, dieselben Stationen wie im Werdegang. Änderungen der Aufgaben innerhalb einer Station ergänzen (z. B. ${field === "recht" ? '"ab 2022 zusätzlich Zwangsvollstreckung", "seit 2023 Ausbildung der Azubis"' : '"ab 2022 zusätzlich Jahresabschlüsse", "seit 2023 Teamleitung Lohn"'}).`,
+    `- beschreibung: 2-3 Sätze Kurzprofil aus Sicht des Recruiters, sachlich, ohne den Namen der Person (z. B. "${berufsbildLabel}, 29 Jahre, ..."). Danach eine Leerzeile, die Zeile "Stationen der letzten zehn Jahre:" und je Station eine Zeile "JJJJ – heute: Position, ${f.kanzlei} ca. N Mitarbeitende – Schwerpunkt der Aufgaben" bzw. "JJJJ – JJJJ: ...", neueste zuerst, dieselben Stationen wie im Werdegang. Änderungen der Aufgaben innerhalb einer Station ergänzen (z. B. ${field === "recht" ? '"ab 2022 zusätzlich Zwangsvollstreckung", "seit 2023 Ausbildung der Azubis"' : field === "anwalt" ? '"ab 2022 eigenes Dezernat Arbeitsrecht", "seit 2023 Fachanwältin für Arbeitsrecht"' : '"ab 2022 zusätzlich Jahresabschlüsse", "seit 2023 Teamleitung Lohn"'}).`,
     '- offene_fragen: 2-3 Fragen des Kandidaten an den neuen Arbeitgeber, je Zeile mit "- ".',
     `- felder: ausbildung (alle abgeschlossenen Abschlüsse mit Jahr, der höchste zuletzt, z. B. "${f.ausbildungBeispiel}"), alter (Zahl), verfuegbar_ab, wechselgrund, erwartungen_neuer_ag, bevorzugter_bereich, datev_erfahrung, anzahl_ag_5_jahre (Zahl), ${f.aktuelleKanzlei}kanzleigroesse, gehaltsvorstellung (Jahresbrutto in €), erreichbarkeit.`,
     `- werdegang: lückenloser beruflicher Werdegang der letzten zehn Jahre (${year - 10} bis heute; bei Jüngeren ab Ausbildungsbeginn), neueste Station zuerst, nur ${f.kanzleien} (einschließlich Ausbildung). Je Station eine Kopfzeile "MM/JJJJ – MM/JJJJ · Position · ${f.kanzlei}, ca. N Mitarbeitende" (aktuelle Station "MM/JJJJ – heute"), darunter 3-5 für das Berufsbild typische Aufgaben je Zeile mit "- ", zwischen den Stationen eine Leerzeile. Die aktuelle Station zeigt die heutige Position ${berufsbildLabel}; Abschlüsse bzw. Bestellung im passenden Jahr. Keine Kanzleinamen, keine Orte, keine Branchen.`,
@@ -346,7 +365,7 @@ export async function generateSamples(
 
 // "Aktuell Steuerkanzlei" ergibt bei Rechtsanwaltskanzleien keinen Sinn (Paket 103).
 function fieldsFor(berufsbild: string, felder: SampleCandidate["felder"]): SampleCandidate["felder"] {
-  if (sampleField(berufsbild) !== "recht") return felder
+  if (sampleField(berufsbild) === "steuer") return felder
   const rest = { ...felder }
   delete rest.aktuelle_steuerkanzlei
   return rest
