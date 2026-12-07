@@ -152,7 +152,13 @@ export function SampleCandidatesButton() {
                 <textarea
                   value={extra}
                   onChange={(e) => setExtra(e.target.value.slice(0, SAMPLE_EXTRA_MAX))}
-                  placeholder={sampleField(berufsbild) === "recht" ? "z. B. Schwerpunkt Arbeitsrecht, eher Berufseinsteiger, Teilzeit gewünscht" : "z. B. Schwerpunkt Ärzte und Heilberufe, eher Berufseinsteiger, Teilzeit gewünscht"}
+                  placeholder={
+                    sampleField(berufsbild) === "anwalt"
+                      ? "z. B. Fachanwalt für Arbeitsrecht, 3 bis 5 Jahre Berufserfahrung, Teilzeit gewünscht"
+                      : sampleField(berufsbild) === "recht"
+                        ? "z. B. Schwerpunkt Arbeitsrecht, eher Berufseinsteiger, Teilzeit gewünscht"
+                        : "z. B. Schwerpunkt Ärzte und Heilberufe, eher Berufseinsteiger, Teilzeit gewünscht"
+                  }
                   rows={3}
                   className={inputClass}
                   style={inputStyle}

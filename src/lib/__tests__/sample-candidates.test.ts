@@ -202,4 +202,39 @@ describe("Rechtsanwaltsfachangestellte (Paket 103)", () => {
     expect(cleanSoftware("Advoware", "steuerfachangestellte")).toBe("DATEV")
     expect(cleanFocus(["Lohnbuchhaltung", "Fristen und Termine"], "rechtsanwaltsfachangestellte")).toEqual(["Fristen und Termine"])
   })
+
+  // Paket 123: Rechtsanwält:innen als eigene Fachrichtung.
+  it("erkennt Rechtsanwälte getrennt von den ReFa", async () => {
+    const { sampleField, focusOptions, softwareOptions } = await import("@/lib/sample-focus")
+    const { qualificationKind } = await import("@/lib/sample-candidates")
+    expect(sampleField("rechtsanwalt")).toBe("anwalt")
+    expect(sampleField("Rechtsanwältin")).toBe("anwalt")
+    expect(sampleField("rechtsanwaltsfachangestellte")).toBe("recht")
+    expect(sampleField("steuerberater")).toBe("steuer")
+    expect(qualificationKind("rechtsanwalt")).toBe("rechtsanwalt")
+    expect(qualificationKind("rechtsanwaltsfachangestellte")).toBe("rechtsanwaltsfachangestellte")
+    expect(focusOptions("rechtsanwalt")).toContain("Arbeitsrecht")
+    expect(softwareOptions("rechtsanwalt")).toEqual(["RA-MICRO", "Advoware", "DATEV Anwalt"])
+  })
+
+  it("baut für Rechtsanwälte einen eigenen KI-Auftrag", async () => {
+    const { buildSamplePrompt } = await import("@/lib/sample-candidates")
+    const people = [{ plz: "50667", geschlecht: "weiblich" as const, herkunft: "deutsch", software: "RA-MICRO" as const, allrounder: false }]
+    const prompt = buildSamplePrompt("Rechtsanwalt", people, {}, 2026, "rechtsanwalt")
+    expect(prompt).toContain("Zweites Staatsexamen")
+    expect(prompt).toContain("Zulassung zur Rechtsanwaltschaft")
+    expect(prompt).toContain("Rechtsanwaltskanzlei")
+    expect(prompt).not.toContain("Alltag einer/eines Rechtsanwaltsfachangestellten")
+    expect(prompt).not.toContain("aktuelle_steuerkanzlei")
+  })
+
+  it("verwirft Anwaltsprofile ohne Zulassung oder mit ReFa-Station als aktueller Position", async () => {
+    const { sampleProblems } = await import("@/lib/sample-candidates")
+    const gut = "03/2020 – heute · Rechtsanwältin · Rechtsanwaltskanzlei, ca. 15 Mitarbeitende\n- Mandantenberatung im Arbeitsrecht\n- Vertretung vor dem Arbeitsgericht"
+    const refa = "03/2020 – heute · Rechtsanwaltsfachangestellte · Rechtsanwaltskanzlei, ca. 15 Mitarbeitende\n- Fristenkontrolle"
+    const felder = { ausbildung: "Erstes Staatsexamen 2017, Zweites Staatsexamen 2019, Zulassung als Rechtsanwältin 2020" }
+    expect(sampleProblems({ werdegang: gut, felder }, "rechtsanwalt")).toEqual([])
+    expect(sampleProblems({ werdegang: refa, felder }, "rechtsanwalt")).toContain("aktuelle Station passt nicht")
+    expect(sampleProblems({ werdegang: gut, felder: { ausbildung: "Rechtsanwaltsfachangestellte 2012" } }, "rechtsanwalt")).toContain("Qualifikation fehlt in der Ausbildung")
+  })
 })

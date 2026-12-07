@@ -2,17 +2,22 @@
 //
 // Fachrichtung (Paket 103): Rechtsanwaltsfachangestellte arbeiten in Rechtsanwaltskanzleien,
 // alle anderen Berufsbilder in Steuerkanzleien. Danach richten sich Software, Schwerpunkte
-// und der KI-Auftrag (src/lib/sample-candidates.ts).
-export type SampleField = "steuer" | "recht"
+// und der KI-Auftrag (src/lib/sample-candidates.ts). Paket 123: Rechtsanwält:innen als
+// eigene Fachrichtung „anwalt“ (Rechtsgebiete statt ReFa-Aufgaben, gleiche Software).
+export type SampleField = "steuer" | "recht" | "anwalt"
 
 export function sampleField(berufsbild: string): SampleField {
-  return /rechtsanwalt|rechtsfachwirt|notarfach|refa/i.test(berufsbild) ? "recht" : "steuer"
+  // Zuerst die Fachangestellten - „rechtsanwaltsfachangestellte“ enthält „rechtsanwalt“.
+  if (/rechtsanwaltsfach|rechtsanwalts- und notar|rechtsfachwirt|notarfach|refa/i.test(berufsbild)) return "recht"
+  if (/rechtsanw(a|ä)lt|anw(a|ä)lt|jurist/i.test(berufsbild)) return "anwalt"
+  return "steuer"
 }
 
 // Schwerpunkte (Paket 57), Mehrfachauswahl.
 export const SAMPLE_FOCUS_BY_FIELD = {
   steuer: ["Lohnbuchhaltung", "Jahresabschlüsse", "Finanzbuchhaltung", "Steuererklärungen"],
   recht: ["Fristen und Termine", "Zwangsvollstreckung und Mahnwesen", "Kostenrecht und RVG-Abrechnung", "Mandantenbetreuung und Korrespondenz"],
+  anwalt: ["Arbeitsrecht", "Familienrecht", "Miet- und WEG-Recht", "Verkehrsrecht", "Erbrecht", "Handels- und Gesellschaftsrecht"],
 } as const satisfies Record<SampleField, readonly string[]>
 
 export const SAMPLE_FOCUS_OPTIONS = SAMPLE_FOCUS_BY_FIELD.steuer
@@ -30,6 +35,7 @@ export function cleanFocus(values: unknown, berufsbild = ""): string[] {
 export const SAMPLE_SOFTWARE_BY_FIELD = {
   steuer: ["DATEV", "ADDISON", "Agenda"],
   recht: ["RA-MICRO", "Advoware", "DATEV Anwalt"],
+  anwalt: ["RA-MICRO", "Advoware", "DATEV Anwalt"],
 } as const satisfies Record<SampleField, readonly string[]>
 
 export const SAMPLE_SOFTWARE_OPTIONS = [...SAMPLE_SOFTWARE_BY_FIELD.steuer, ...SAMPLE_SOFTWARE_BY_FIELD.recht] as const
