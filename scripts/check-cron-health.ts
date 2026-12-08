@@ -37,6 +37,7 @@ const MAX_AGE_MINUTES: Record<string, number> = {
   "task-reminders": 1800, // täglich 06:00 UTC, Wächter läuft ebenfalls täglich (mit GitHub-Verzögerung)
   "ki-tagesbericht": 180, // stündlich (Paket 120), Mail nur werktags um 19 Uhr deutscher Zeit
   "ki-pruefung": 1800, // täglich 06:00 UTC (Paket 118), am Wochenende ohne Mail, aber mit Lauf
+  "lead-waechter": 1800, // täglich 02:30 UTC (Paket 125)
 }
 
 async function main() {

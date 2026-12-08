@@ -36,7 +36,8 @@ const CRON_ROUTES: Record<string, string[]> = {
   "*/5 * * * *": ["/api/cron/run-automations", "/api/cron/close-meetings", "/api/cron/cv-werdegang", "/api/cron/setting-bda"],
   // Paket 108: meta-zentral ist die eine Meta-Anfrage für Konto-Prüfung und Werbezahlen;
   // der Lead-Abgleich läuft stündlich mit, arbeitet aber nur alle 2 Stunden (Route).
-  "*/30 * * * *": ["/api/cron/meta-zentral"],
+  // Paket 125: Lead-Wächter läuft mit, arbeitet aber nur nachts um 2:30 UTC (Route).
+  "*/30 * * * *": ["/api/cron/meta-zentral", "/api/cron/lead-waechter"],
   "0 * * * *": ["/api/cron/sync-kanzleistelle", "/api/cron/meta-leads-sync", "/api/cron/meta-campaigns-sync", "/api/cron/sample-feed", "/api/cron/matching", "/api/cron/mail-zustellung", "/api/cron/ki-tagesbericht"],
   "0 6 * * *": ["/api/cron/task-reminders", "/api/cron/meta-anzeigen", "/api/cron/ki-pruefung"],
 }
