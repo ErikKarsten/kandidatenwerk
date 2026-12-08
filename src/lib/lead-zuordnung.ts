@@ -111,7 +111,8 @@ export interface LeadHerkunft {
 
 // null = keine Kampagne gefunden (Formular gehört in die rote Leiste); "ignoriert" = das
 // Formular hängt bewusst an einer archivierten oder Nicht-KS24-Kampagne, nicht importieren.
-export async function kampagneFuerLead(db: Db, herkunft: LeadHerkunft): Promise<{ kampagne: LeadKampagne; weg: Zuordnungsweg } | "ignoriert" | null> {
+// nurLesen: nichts verknüpfen (Lead-Wächter, Paket 125).
+export async function kampagneFuerLead(db: Db, herkunft: LeadHerkunft, { nurLesen = false }: { nurLesen?: boolean } = {}): Promise<{ kampagne: LeadKampagne; weg: Zuordnungsweg } | "ignoriert" | null> {
   // 1. Verknüpftes Formular - Lead-Kampagne vor Kanzlei-Kampagne (wie bisher, T-38).
   const { data: perFormular } = await db.from("campaigns").select(SPALTEN).eq("meta_form_id", herkunft.formId).order("kind", { ascending: true })
   const formularTreffer = (perFormular ?? []) as KampagnenZeile[]
@@ -150,7 +151,7 @@ export async function kampagneFuerLead(db: Db, herkunft: LeadHerkunft): Promise<
   if (!k) return null
   // Formular gleich verknüpfen, falls die Kampagne noch keins hat - künftige Leads gehen
   // dann direkt über Schritt 1, und der Abgleich holt ältere Leads still nach.
-  if (!k.meta_form_id) {
+  if (!k.meta_form_id && !nurLesen) {
     await db.from("campaigns").update({ meta_form_id: herkunft.formId, meta_form_name: herkunft.formName }).eq("id", k.id).is("meta_form_id", null)
   }
   return { kampagne: alsLeadKampagne(k, herkunft.formId), weg: "kanzlei" }
