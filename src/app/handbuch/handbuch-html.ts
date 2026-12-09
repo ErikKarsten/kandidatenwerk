@@ -218,7 +218,7 @@ footer.end { color: var(--ink-faint); font-size: 14px; padding-top: 6px; }
       <h3>5. Altbestand aus Leadtable</h3>
       <p>Frühere Leadtable-Leads wurden übernommen. Ihre Notizen stehen im Verlauf unter „Leadtable-Notizen (importiert)“.</p>
       <h3>Dubletten</h3>
-      <p>Kommt ein Lead mit einer E-Mail-Adresse, die es schon gibt, legt Kandidatenwerk keinen zweiten Kandidaten an. Mögliche Dubletten mit ähnlichem Namen listet <span class="path">Fehlermeldungen</span> zum Zusammenführen auf.</p>
+      <p>Kommt ein Lead mit einer E-Mail-Adresse, die es in derselben Kampagne schon gibt, legt Kandidatenwerk keinen zweiten Kandidaten an. Bewirbt sich jemand über eine andere Kampagne erneut, entsteht dort ein eigener Eintrag mit Hinweis im Verlauf – das gilt nicht als Dublette. Mögliche Dubletten innerhalb einer Kampagne (gleiche E-Mail oder gleicher Name mit gleicher PLZ) listet <span class="path">Fehlermeldungen</span> zum Zusammenführen auf. Neue Fälle meldet der tägliche Systembericht per Mail an die Admins, zusammen mit Fehlern der Hintergrundjobs – höchstens eine Mail am Morgen.</p>
     </section>
 
     <section class="chap" id="kandidat">

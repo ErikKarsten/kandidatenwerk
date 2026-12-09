@@ -1,11 +1,8 @@
 name: Duplettenprüfung
 on:
-  schedule:
-    # Einmal täglich, Ziel morgens. Bis 02.10.2026 gab es hier einen "7-Uhr-Check", der
-    # nur bei Start um genau 7 Uhr deutscher Zeit prüfte - GitHub startet geplante Läufe
-    # aber oft Stunden später, die Prüfung wurde dadurch an 7 von 7 Tagen übersprungen.
-    # Jetzt ohne Stunden-Sperre: ein Lauf pro Tag, egal wann GitHub ihn startet.
-    - cron: "0 5 * * *"
+  # Kein Zeitplan mehr: die Dublettenprüfung läuft seit Paket 126 jeden Morgen im
+  # Systembericht (Cloudflare, src/lib/cron/systembericht.ts) und meldet neue Fälle in
+  # dessen einer Sammelmail. Bleibt als manueller Notfall-Start erhalten.
   workflow_dispatch: {}
 jobs:
   check:

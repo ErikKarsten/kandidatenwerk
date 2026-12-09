@@ -1,4 +1,5 @@
-// Tägliche Dublettenprüfung für Kunden und Kandidaten (GitHub Action duplicate-check.yml).
+// Dublettenprüfung für Kunden und Kandidaten - nur noch für Handstarts (GitHub Action
+// duplicate-check.yml, ohne Zeitplan). Täglich läuft sie seit Paket 126 im Systembericht.
 // Seit Paket 14 (05.10.2026): Verdachtsfälle landen in der Sektion "Dubletten" bei den
 // Fehlermeldungen (duplicate_cases) und werden dort zusammengeführt, ignoriert oder
 // gelöscht. Die Mail an die Admins kommt nur noch bei NEUEN Fällen und verlinkt dorthin -
@@ -30,7 +31,7 @@ async function main() {
   if (dryRun) {
     const [{ data: clients }, { data: candidates }, { data: existing }] = await Promise.all([
       db.from("clients").select("id, name, plz").neq("status", "Archiviert"),
-      db.from("candidates").select("id, first_name, last_name, email, plz").eq("is_demo", false).limit(10000),
+      db.from("candidates").select("id, first_name, last_name, email, plz, campaign_id").eq("is_demo", false).limit(10000),
       db.from("duplicate_cases").select("signature"),
     ])
     const known = new Set((existing ?? []).map((r) => r.signature as string))
