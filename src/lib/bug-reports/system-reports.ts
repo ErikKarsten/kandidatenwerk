@@ -78,6 +78,10 @@ const TRANSIENT_PATTERNS = [
   /\((429|5\d\d)\)/,
   /\b(429|5\d\d):/,
   /try again later/i,
+  // Paket 126: Meta meldet kurze Ausfälle auch als code 2 / "Service temporarily
+  // unavailable" mit is_transient false (meta-zentral, 20.11. und 09.12.).
+  /temporarily unavailable/i,
+  /"code":\s*2\b/,
   /timed? ?out|timeout/i,
 ]
 

@@ -23,6 +23,18 @@ describe("findCandidateDuplicates", () => {
     ])
     expect(r.map((f) => f.recordIds)).toEqual([["1", "2"], ["3", "4"]])
   })
+
+  it("meldet erneute Bewerbungen über andere Kampagnen nicht (Paket 126)", () => {
+    const r = findCandidateDuplicates([
+      { id: "1", first_name: "Anna", last_name: "Muster", email: "anna@x.de", plz: "50667", campaign_id: "k1" },
+      { id: "2", first_name: "Anna", last_name: "Muster", email: "anna@x.de", plz: "50667", campaign_id: "k2" },
+      { id: "3", first_name: "Anna", last_name: "Muster", email: "anna@x.de", plz: "50667", campaign_id: null },
+      { id: "4", first_name: "Anna", last_name: "Muster", email: "anna@x.de", plz: "50667", campaign_id: "k2" },
+      { id: "5", first_name: "Bob", last_name: "B", email: "bob@y.de", plz: "10115", campaign_id: null },
+      { id: "6", first_name: "Bob", last_name: "B", email: "bob@y.de", plz: "10115", campaign_id: null },
+    ])
+    expect(r.map((f) => f.recordIds)).toEqual([["2", "4"], ["5", "6"]])
+  })
 })
 
 describe("caseSignature", () => {
