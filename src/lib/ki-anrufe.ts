@@ -464,7 +464,7 @@ export async function pruefendePerson(db: Db): Promise<string | null> {
 }
 
 // Profil in den Kandidaten schreiben: Zusatzfelder, PLZ mit Koordinaten, Berufsbild (nur wenn
-// leer oder "sonstige") und die Gesprächsnotiz unten an die Notizen.
+// leer oder "sonstige") und den Text des Bots unten an die Beschreibung.
 async function profilSchreiben(db: Db, kandidatId: string, profil: NonNullable<ErgebnisEingabe["profil"]>): Promise<string[]> {
   const [{ data: k }, { data: defs }, berufsbilder] = await Promise.all([
     db.from("candidates").select("custom_fields, notes, berufsbild").eq("id", kandidatId).single(),
@@ -496,11 +496,12 @@ async function profilSchreiben(db: Db, kandidatId: string, profil: NonNullable<E
     update.berufsbild = bb
     geaendert.push("Berufsbild")
   }
+  // Beschreibung (notes): nur die kurze Einschätzung, Randinfos und den Werdegang des Bots – ohne
+  // Überschrift „KI-Anruf am …“ (Noah, 14.12.2026, Paket 129); die Daten stehen in den Feldern.
   const notiz = text(profil.kandidatenprofil)
   if (notiz) {
-    const kopf = `— ${NOTIZ_PREFIX} am ${berlinDatum(new Date()).split("-").reverse().join(".")} —`
-    update.notes = [text(k.notes), `${kopf}\n${notiz}`].filter(Boolean).join("\n\n")
-    geaendert.push("Notizen")
+    update.notes = [text(k.notes), notiz].filter(Boolean).join("\n\n")
+    geaendert.push("Beschreibung")
   }
   if (Object.keys(update).length) {
     const { error } = await db.from("candidates").update(update).eq("id", kandidatId)
