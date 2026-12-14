@@ -140,13 +140,9 @@ export function faelligkeit(zeilen: AnrufZeile[], now: number, erstelltAm: numbe
   return { prio: 2, versuch, sortierung: zuletzt }
 }
 
-// Anrufzeit: Montag bis Freitag, 9 bis 19 Uhr deutscher Zeit.
-export function inAnrufzeit(now: Date = new Date()): boolean {
-  const teile = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Berlin", weekday: "short", hour: "2-digit", hour12: false }).formatToParts(now)
-  const tag = teile.find((t) => t.type === "weekday")?.value
-  const stunde = Number(teile.find((t) => t.type === "hour")?.value)
-  return !["Sat", "Sun"].includes(tag ?? "") && stunde >= 9 && stunde < 19
-}
+// Anrufzeit: siehe ki-anrufzeit.ts (Mo–Fr 9–19 Uhr, Sa–So 10–15 Uhr).
+export { ANRUFZEIT_TEXT, inAnrufzeit } from "@/lib/ki-anrufzeit"
+import { ANRUFZEIT_TEXT, inAnrufzeit } from "@/lib/ki-anrufzeit"
 
 // Telefonnummer als +49… (nur deutsche Nummern), sonst null.
 export function telefonE164(roh: string | null | undefined): string | null {
@@ -323,7 +319,7 @@ export async function anrufeHeute(db: Db, now = new Date()): Promise<number> {
 export async function naechsterAnruf(db: Db, userId: string, now = new Date()): Promise<{ auftrag: KiAuftrag | null; grund?: string; warten?: number }> {
   const [st] = await Promise.all([steuerungLesen(db), botKontakt(db, now)])
   if (!st.aktiv) return { auftrag: null, grund: "In Kandidatenwerk pausiert (Bewerbertelefonie → „Starten“).", warten: PAUSE_WARTEN_S }
-  if (!inAnrufzeit(now)) return { auftrag: null, grund: "Außerhalb der Anrufzeit (Mo–Fr 9–19 Uhr)." }
+  if (!inAnrufzeit(now)) return { auftrag: null, grund: `Außerhalb der Anrufzeit (${ANRUFZEIT_TEXT}).` }
   if (st.tageslimit) {
     const n = await anrufeHeute(db, now)
     if (n >= st.tageslimit) return { auftrag: null, grund: `Tageslimit erreicht (${n}/${st.tageslimit}).`, warten: LIMIT_WARTEN_S }

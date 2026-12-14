@@ -6,7 +6,7 @@ import { createSupabaseServerClient } from "@/lib/supabase-server"
 import { createSupabaseAdminClient } from "@/lib/supabase-admin"
 import { requireStaffUser } from "@/lib/auth-guards"
 import { addDays, datePresets, parseDateRange } from "@/lib/dashboard-stats"
-import { anrufeHeute, botOnline, inAnrufzeit, steuerungLesen, warteschlange } from "@/lib/ki-anrufe"
+import { ANRUFZEIT_TEXT, anrufeHeute, botOnline, inAnrufzeit, steuerungLesen, warteschlange } from "@/lib/ki-anrufe"
 import { BotSteuerung } from "./steuerung"
 import { berlinDatum, dauerText, ERGEBNIS_FARBE, ergebnisLabel, GESPRAECH, istGespraech, kennzahlen, type AnrufZeileListe } from "@/lib/bewerbertelefonie"
 
@@ -98,7 +98,7 @@ export default async function BewerbertelefoniePage({ searchParams }: { searchPa
             {queue ? (
               <>
                 Jetzt in der Warteschlange: <span className="font-medium text-gray-700">{queue.length}</span>
-                {!inAnrufzeit() && " (außerhalb der Anrufzeit Mo–Fr 9–19 Uhr)"}
+                {!inAnrufzeit() && ` (außerhalb der Anrufzeit ${ANRUFZEIT_TEXT})`}
               </>
             ) : null}
           </p>
