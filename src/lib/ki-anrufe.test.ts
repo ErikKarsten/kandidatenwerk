@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { ABSTAND_MS, berlinTagesbeginn, botOnline, faelligkeit, inAnrufzeit, pruefeEingabe, SPERRE_MS, statusNachAnruf, telefonE164, type AnrufZeile } from "./ki-anrufe"
+import { ABSTAND_MS, berlinTagesbeginn, botOnline, faelligkeit, inAnrufzeit, kuerzlichAngerufeneNummern, pruefeEingabe, SPERRE_MS, statusNachAnruf, telefonE164, type AnrufZeile } from "./ki-anrufe"
 import { buildTagesberichtHtml, sendKiTagesbericht, type TagesberichtZeile } from "./cron/ki-tagesbericht"
 import { buildPruefungHtml } from "./cron/ki-pruefung"
 
@@ -49,6 +49,16 @@ describe("KI-Anrufe: Warteschlange (Paket 118)", () => {
     expect(inAnrufzeit(new Date("2026-12-05T09:00:00Z"))).toBe(true) // Sa 10:00
     expect(inAnrufzeit(new Date("2026-12-06T13:59:00Z"))).toBe(true) // So 14:59
     expect(inAnrufzeit(new Date("2026-12-06T14:00:00Z"))).toBe(false) // So 15:00
+  })
+
+  it("merkt sich kürzlich angerufene Nummern, auch in anderer Schreibweise", () => {
+    const nummern = kuerzlichAngerufeneNummern([
+      { ergebnis: "nicht_erreicht", candidates: { phone: "0171 2345678" } },
+      { ergebnis: null, candidates: [{ phone: "+49 160 1112223" }] },
+      { ergebnis: "freigegeben", candidates: { phone: "0170 9998887" } },
+      { ergebnis: "voicemail", candidates: null },
+    ])
+    expect([...nummern].sort()).toEqual(["+491601112223", "+491712345678"])
   })
 
   it("bringt deutsche Telefonnummern ins Format +49", () => {
