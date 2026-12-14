@@ -6,11 +6,14 @@ import { revalidatePath } from "next/cache"
 import { createSupabaseServerClient } from "@/lib/supabase-server"
 import { createSupabaseAdminClient } from "@/lib/supabase-admin"
 import { getStaffContext, requireAgencyAdmin } from "@/lib/auth-guards"
+import type { SupabaseClient } from "@supabase/supabase-js"
 
 export interface AgencySettings {
   logoUrl: string | null
   confirmationActive: boolean
   confirmationTemplateId: string | null
+  // Paket 128: ruft zugeordnete Kandidaten an, bevor die Kanzlei sie sieht.
+  vorstellungZustaendigId: string | null
 }
 
 type Result = { error: string } | null
@@ -18,11 +21,18 @@ type Result = { error: string } | null
 export async function getAgencySettings(): Promise<AgencySettings> {
   const supabase = await createSupabaseServerClient()
   const ctx = await getStaffContext(supabase)
-  const empty = { logoUrl: null, confirmationActive: false, confirmationTemplateId: null }
+  const empty = { logoUrl: null, confirmationActive: false, confirmationTemplateId: null, vorstellungZustaendigId: null }
   if ("error" in ctx || !ctx.staff.agencyId) return empty
   const { data } = await supabase.from("agency_settings").select("logo_url, confirmation_active, confirmation_template_id").eq("agency_id", ctx.staff.agencyId).maybeSingle()
+  // vorstellung_zustaendig_id ist (noch) nicht in database.ts generiert.
+  const { data: vorstellung } = await (supabase as unknown as SupabaseClient)
+    .from("agency_settings")
+    .select("vorstellung_zustaendig_id")
+    .eq("agency_id", ctx.staff.agencyId)
+    .maybeSingle()
+  const vorstellungZustaendigId = (vorstellung?.vorstellung_zustaendig_id as string | null | undefined) ?? null
   return data
-    ? { logoUrl: data.logo_url, confirmationActive: data.confirmation_active, confirmationTemplateId: data.confirmation_template_id }
+    ? { logoUrl: data.logo_url, confirmationActive: data.confirmation_active, confirmationTemplateId: data.confirmation_template_id, vorstellungZustaendigId }
     : empty
 }
 
@@ -81,6 +91,24 @@ export async function saveConfirmationSettingsAction(input: { active: boolean; t
     confirmation_template_id: input.templateId,
     // Beim Einschalten zählt ab jetzt - keine Mails an Bestandskandidaten.
     ...(input.active && !current?.confirmation_active ? { confirmation_active_since: new Date().toISOString() } : {}),
+    updated_at: new Date().toISOString(),
+  })
+  if (error) return { error: error.message }
+  revalidatePath("/dashboard/einstellungen")
+  return null
+}
+
+// Wer zugeordnete Kandidaten anruft und ihnen die Kanzlei vorstellt (Paket 128). null: wer zuordnet.
+export async function saveVorstellungZustaendigAction(profileId: string | null): Promise<Result> {
+  const ctx = await admin()
+  if ("error" in ctx) return ctx
+  if (profileId) {
+    const { data: p } = await ctx.db.from("profiles").select("role, agency_id").eq("id", profileId).maybeSingle()
+    if (!p || !["agency_admin", "agency_member"].includes(p.role) || p.agency_id !== ctx.agencyId) return { error: "Bitte ein Team-Mitglied auswählen." }
+  }
+  const { error } = await (ctx.db as unknown as SupabaseClient).from("agency_settings").upsert({
+    agency_id: ctx.agencyId,
+    vorstellung_zustaendig_id: profileId,
     updated_at: new Date().toISOString(),
   })
   if (error) return { error: error.message }

@@ -10,6 +10,7 @@ import { SOURCE_OPTIONS } from "@/lib/candidate-source"
 import { assignmentStatusLabel } from "@/lib/assignment-status"
 import { formatRadius } from "@/lib/radius"
 import { assignFromMatchingAction, dismissMatchAction, undoDismissMatchAction } from "./actions"
+import { AnrufenListe, type AnrufItem } from "./anrufen-liste"
 
 export interface MatchItem {
   candidateId: string
@@ -50,10 +51,10 @@ const COLLAPSED_ROWS = 5
 
 type Done = { kind: "assigned" } | { kind: "dismissed" } | { kind: "error"; message: string }
 
-export function MatchingOverview({ groups, dismissed }: { groups: MatchGroup[]; dismissed: DismissedMatch[] }) {
+export function MatchingOverview({ groups, dismissed, anrufen }: { groups: MatchGroup[]; dismissed: DismissedMatch[]; anrufen: AnrufItem[] }) {
   const router = useRouter()
   const bb = useBerufsbilder()
-  const [tab, setTab] = useState<"offen" | "nicht">("offen")
+  const [tab, setTab] = useState<"offen" | "anrufen" | "nicht">("offen")
   const [q, setQ] = useState("")
   const [onlyNew, setOnlyNew] = useState(false)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -125,6 +126,7 @@ export function MatchingOverview({ groups, dismissed }: { groups: MatchGroup[]; 
         {(
           [
             ["offen", `Offen (${total})`],
+            ["anrufen", `Anrufen (${anrufen.length})`],
             ["nicht", `Nicht vorgeschlagen (${dismissed.length})`],
           ] as const
         ).map(([value, label]) => (
@@ -133,7 +135,7 @@ export function MatchingOverview({ groups, dismissed }: { groups: MatchGroup[]; 
             type="button"
             onClick={() => {
               setTab(value)
-              if (value === "nicht") router.refresh()
+              if (value !== "offen") router.refresh()
             }}
             className="rounded-md border px-3 py-1.5 text-sm font-medium"
             style={tab === value ? { backgroundColor: "#1e56a0", borderColor: "#1e56a0", color: "#fff" } : { ...borderStyle, backgroundColor: "#fff", color: "#374151" }}
@@ -224,7 +226,7 @@ export function MatchingOverview({ groups, dismissed }: { groups: MatchGroup[]; 
                         </td>
                         <td className="px-4 py-2.5 text-right">
                           {state?.kind === "assigned" ? (
-                            <span className="text-xs font-medium" style={{ color: "#1a9a6a" }}>Zugeordnet</span>
+                            <span className="text-xs font-medium" style={{ color: "#1a9a6a" }}>Zugeordnet – jetzt unter „Anrufen“</span>
                           ) : state?.kind === "dismissed" ? (
                             <span className="text-xs text-gray-500">
                               Nicht vorgeschlagen ·{" "}
@@ -298,6 +300,8 @@ export function MatchingOverview({ groups, dismissed }: { groups: MatchGroup[]; 
             </div>
           )
         })}
+
+      {tab === "anrufen" && <AnrufenListe items={anrufen} />}
 
       {tab === "nicht" && (
         <div className="overflow-x-auto rounded-xl border bg-white" style={borderStyle}>

@@ -8,6 +8,7 @@ import { AssignmentControl, assignmentStatusLabel, type ActiveAssignment } from 
 import type { ClientOption } from "./client-assignment-section"
 import { useBerufsbilder } from "@/components/berufsbild-context"
 import { ASSIGNABLE_STATUS } from "@/lib/client-assignment"
+import { istInterneZuordnung } from "@/lib/assignment-status"
 import { ACTIVE_SOURCING_SOURCE } from "@/lib/teams"
 import { assignCandidateToCampaignAction } from "../../campaigns/[id]/actions"
 import { assignCandidateToClientAction } from "./actions"
@@ -167,6 +168,11 @@ export function AssignmentTab({
       </Section>
 
       <Section title={`Zugeordnet (${activeAssignments.length})`}>
+        {activeAssignments.some((a) => a.status === "vorstellen") && (
+          <p className="mb-2 rounded-md px-3 py-2 text-xs" style={{ backgroundColor: "#fef9c3", color: "#854d0e" }}>
+            Vorstellung offen: Bitte den Kandidaten anrufen und die Kanzlei vorstellen. Die Kanzlei sieht ihn erst nach „Hat Interesse – an Kanzlei geben“.
+          </p>
+        )}
         {activeAssignments.length === 0 ? (
           <p className="text-sm text-gray-400">Noch keiner Kanzlei-Kampagne zugeordnet.</p>
         ) : (
@@ -253,8 +259,12 @@ export function AssignmentTab({
                           </p>
                         </div>
                         {assigned ? (
-                          <span className="shrink-0 rounded-md px-3 py-1.5 text-xs font-medium" style={{ backgroundColor: "#1a9a6a18", color: "#1a9a6a" }}>
-                            Zugeordnet{assigned.campaignTitle ? ` (${assigned.campaignTitle})` : ""}
+                          <span
+                            className="shrink-0 rounded-md px-3 py-1.5 text-xs font-medium"
+                            style={istInterneZuordnung(assigned.status) ? { backgroundColor: assignmentStatusLabel(assigned.status).bg, color: assignmentStatusLabel(assigned.status).text } : { backgroundColor: "#1a9a6a18", color: "#1a9a6a" }}
+                          >
+                            {istInterneZuordnung(assigned.status) ? assignmentStatusLabel(assigned.status).label : "Zugeordnet"}
+                            {assigned.campaignTitle ? ` (${assigned.campaignTitle})` : ""}
                           </span>
                         ) : (
                           <button

@@ -1,3 +1,4 @@
+import { INTERNE_ZUORDNUNG_FILTER } from "@/lib/assignment-status"
 import Link from "@/components/app-link"
 import { Users, Megaphone, UserSearch, UserX, Inbox } from "lucide-react"
 import { KpiCard } from "@/components/dashboard/kpi-card"
@@ -180,7 +181,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 async function countAssignedCandidates(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>): Promise<number> {
   const ids = new Set<string>()
   for (let from = 0; ; from += 1000) {
-    const { data } = await supabase.from("client_assignments").select("candidate_id, candidates!inner(is_demo)").is("removed_at", null).eq("candidates.is_demo", false).range(from, from + 999)
+    const { data } = await supabase.from("client_assignments").select("candidate_id, candidates!inner(is_demo)").is("removed_at", null).not("status", "in", INTERNE_ZUORDNUNG_FILTER).eq("candidates.is_demo", false).range(from, from + 999)
     for (const r of data ?? []) ids.add(r.candidate_id)
     if (!data || data.length < 1000) break
   }

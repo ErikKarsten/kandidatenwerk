@@ -2,6 +2,9 @@ import { createSupabaseServerClient } from "@/lib/supabase-server"
 import { requireStaffUser } from "@/lib/auth-guards"
 import { computeSuggestions, loadMatchingInput, pairKey } from "@/lib/matching-suggestions"
 import { MatchingOverview, type DismissedMatch, type MatchGroup } from "./matching-overview"
+import type { AnrufItem } from "./anrufen-liste"
+import { VORSTELLUNG_STATUS } from "@/lib/assignment-status"
+import { VORSTELLUNG_AUFGABE } from "@/lib/vorstellung-text"
 
 // Matching-Übersicht (Paket 96): vorqualifizierte Kandidaten, die zu einer Live-Kampagne im
 // Umkreis passen und dieser Kanzlei noch nie zugeordnet waren. Wird bei jedem Aufruf neu
@@ -12,7 +15,7 @@ export default async function MatchingPage() {
   const staffError = await requireStaffUser(supabase)
   if (staffError) return <p className="p-8 text-sm text-gray-500">{staffError.error}</p>
 
-  const [input, { data: dismissedRows }] = await Promise.all([
+  const [input, { data: dismissedRows }, { data: anrufRows }, { data: anrufTasks }] = await Promise.all([
     loadMatchingInput(supabase),
     supabase
       .from("matching_suggestions")
@@ -25,7 +28,45 @@ export default async function MatchingPage() {
       .not("dismissed_at", "is", null)
       .order("dismissed_at", { ascending: false })
       .limit(500),
+    // Paket 128: Zuordnungen, bei denen der Vorstellungsanruf noch aussteht.
+    supabase
+      .from("client_assignments")
+      .select("id, candidate_id, client_id, campaign_id, created_at, vorstellung_versuche, candidates(first_name, last_name, phone, email, plz, berufsbild), clients(name), campaigns(title)")
+      .eq("status", VORSTELLUNG_STATUS)
+      .is("removed_at", null)
+      .order("created_at", { ascending: true })
+      .limit(500),
+    supabase
+      .from("tasks")
+      .select("candidate_id, client_id, due_date, assignee:profiles!tasks_assigned_to_fkey(full_name)")
+      .eq("title", VORSTELLUNG_AUFGABE)
+      .neq("status", "erledigt")
+      .limit(1000),
   ])
+
+  const one = <T,>(rel: T | T[] | null | undefined): T | null => (Array.isArray(rel) ? rel[0] : rel) ?? null
+  const taskByPair = new Map((anrufTasks ?? []).map((t) => [`${t.candidate_id}:${t.client_id}`, t]))
+  const anrufen: AnrufItem[] = (anrufRows ?? []).map((a) => {
+    const k = one(a.candidates as { first_name: string; last_name: string; phone: string | null; email: string | null; plz: string | null; berufsbild: string | null } | null)
+    const task = taskByPair.get(`${a.candidate_id}:${a.client_id}`)
+    return {
+      assignmentId: a.id,
+      candidateId: a.candidate_id,
+      name: k ? `${k.first_name} ${k.last_name}`.trim() || "(ohne Namen)" : "(ohne Namen)",
+      phone: k?.phone ?? null,
+      email: k?.email ?? null,
+      plz: k?.plz ?? null,
+      berufsbild: k?.berufsbild ?? null,
+      clientId: a.client_id,
+      clientName: one(a.clients as { name: string } | null)?.name ?? "Kanzlei",
+      campaignId: a.campaign_id,
+      campaignTitle: one(a.campaigns as { title: string } | null)?.title ?? null,
+      seit: a.created_at,
+      versuche: a.vorstellung_versuche ?? 0,
+      zustaendig: one(task?.assignee as { full_name: string | null } | null)?.full_name ?? null,
+      faellig: task?.due_date ?? null,
+    }
+  })
 
   const pairs = computeSuggestions(input)
   const rowByKey = new Map(input.rows.map((r) => [pairKey(r.candidate_id, r.campaign_id), r]))
@@ -97,10 +138,10 @@ export default async function MatchingPage() {
         <h1 className="text-2xl font-bold text-gray-900">Matching</h1>
         <p className="mt-1 text-sm text-gray-500">
           Vorqualifizierte Kandidaten mit passendem Berufsbild im Umkreis einer Live-Kampagne, die der Kanzlei noch nie zugeordnet waren.
-          „Nicht vorschlagen“ gilt dauerhaft für diese Kampagne.
+          „Nicht vorschlagen“ gilt dauerhaft für diese Kampagne. Nach „Zuordnen“ steht der Kandidat unter „Anrufen“: Erst nach dem Anruf sieht ihn die Kanzlei.
         </p>
       </div>
-      <MatchingOverview groups={sortedGroups} dismissed={dismissed} />
+      <MatchingOverview groups={sortedGroups} dismissed={dismissed} anrufen={anrufen} />
     </div>
   )
 }

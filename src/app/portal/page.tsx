@@ -4,7 +4,7 @@ import { createSupabaseServerClient } from "@/lib/supabase-server"
 import { createSupabaseAdminClient } from "@/lib/supabase-admin"
 import { signedAvatarUrl } from "@/lib/team-avatar"
 import { KpiCard } from "@/components/dashboard/kpi-card"
-import { ASSIGNMENT_STATUS_OPTIONS } from "@/lib/assignment-status"
+import { KANZLEI_ASSIGNMENT_STATUS_OPTIONS } from "@/lib/assignment-status"
 import { isPortalVisible } from "@/lib/portal-visibility"
 import { portalSiehtAlleLeads } from "@/lib/portal-alle-leads"
 
@@ -41,7 +41,7 @@ export default async function PortalDashboardPage() {
   const placedCount = statuses.filter((s) => s === "ja").length
   const activeCampaigns = (campaigns ?? []).length
 
-  const groupCounts = ASSIGNMENT_STATUS_OPTIONS.map((o) => ({
+  const groupCounts = KANZLEI_ASSIGNMENT_STATUS_OPTIONS.map((o) => ({
     label: o.label,
     color: STATUS_COLORS[o.value],
     count: statuses.filter((s) => s === o.value).length,

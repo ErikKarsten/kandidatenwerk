@@ -10,7 +10,8 @@ import { CANDIDATE_STATUS_OPTIONS, RECALL_STATUS, RECALL_TASK_TITLE, recallDueDa
 import { ASSIGNABLE_STATUS, clientNotLiveError, ensureClientAssignment } from "@/lib/client-assignment"
 import { assignOwnCampaignLead } from "@/lib/own-campaign-leads"
 import { notifyHistoryNoteReferences } from "@/lib/history-mentions"
-import { ASSIGNMENT_STATUS_OPTIONS, assignmentStatusLabel } from "@/lib/assignment-status"
+import { ASSIGNMENT_STATUS_OPTIONS, NICHT_VERMITTELT_STATUS, VORSTELLUNG_STATUS, assignmentStatusLabel, istInterneZuordnung } from "@/lib/assignment-status"
+import { vorstellungAbschliessen, vorstellungStarten } from "@/lib/vorstellung"
 import { notifyTaskAssigned } from "@/lib/task-notify"
 import { syncBugReportForTask } from "@/lib/bug-reports/resolve"
 
@@ -100,8 +101,10 @@ export async function addCandidateNote(db: Db, userId: string, candidateId: stri
 export async function assignCandidateToClient(db: Db, userId: string, candidateId: string, clientId: string): Promise<KernErgebnis> {
   const notLive = await clientNotLiveError(db, clientId)
   if (notLive) return { error: notLive }
+  let zuordnung: Awaited<ReturnType<typeof ensureClientAssignment>>
   try {
-    await ensureClientAssignment(db, candidateId, clientId)
+    // Paket 128: erst Vorstellung durchs Team, dann sieht die Kanzlei den Kandidaten.
+    zuordnung = await ensureClientAssignment(db, candidateId, clientId, { vorstellen: true })
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }
@@ -112,6 +115,7 @@ export async function assignCandidateToClient(db: Db, userId: string, candidateI
     content: `Zugeordnet zu Kanzlei „${client?.name ?? "Unbekannt"}“ (ohne Kampagne)`,
     created_by: userId,
   })
+  if (zuordnung.created && zuordnung.status === VORSTELLUNG_STATUS) await vorstellungStarten(db, userId, zuordnung.id)
   return null
 }
 
@@ -130,6 +134,19 @@ export async function setAssignmentStatus(
     .maybeSingle()
   if (!before) return { error: "Zuordnung nicht gefunden." }
   if (before.status === status) return null
+
+  // Vorstellung (Paket 128): Weitergabe bzw. Absage laufen über den Vorstellungsablauf
+  // (Aufgabe erledigen, Mail-Zeitpunkt), Sprünge in andere Status erst nach der Weitergabe.
+  if (istInterneZuordnung(before.status) || istInterneZuordnung(status)) {
+    const ergebnis =
+      status === "inbox" ? "interesse" : status === NICHT_VERMITTELT_STATUS && before.status === VORSTELLUNG_STATUS ? "kein_interesse" : null
+    if (!ergebnis) {
+      return { error: "Vorstellung offen: erst „Hat Interesse – an Kanzlei geben“ oder „Wollte nicht vermittelt werden“ wählen." }
+    }
+    const r = await vorstellungAbschliessen(db, userId, assignmentId, ergebnis)
+    if ("error" in r) return r
+    return { candidateId: r.candidateId, clientId: r.clientId }
+  }
 
   // Nur die aktive Zuordnung darf im Status verändert werden.
   const { error } = await db.from("client_assignments").update({ status }).eq("id", assignmentId).is("removed_at", null)

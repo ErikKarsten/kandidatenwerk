@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { updateAssignmentStatusAction } from "@/app/dashboard/candidates/[id]/actions"
-import { ASSIGNMENT_STATUS_OPTIONS, assignmentStatusLabel } from "@/lib/assignment-status"
+import { assignmentStatusLabel, waehlbareZuordnungsStatus } from "@/lib/assignment-status"
 
 // Status beim Kunden (Neu, Vorstellungsgespräch, Eingestellt, Abgelehnt) im Backend setzen
 // (Paket 31) - ab der Zuordnung gilt dieser Status statt des internen.
@@ -53,7 +53,7 @@ export function AssignmentStatusSelect({
         className={`cursor-pointer rounded-full border-0 font-medium focus:outline-none focus:ring-1 disabled:opacity-50 ${size === "md" ? "px-3 py-1.5 text-sm" : "px-2.5 py-1 text-xs"}`}
         style={{ backgroundColor: colors.bg, color: colors.text }}
       >
-        {ASSIGNMENT_STATUS_OPTIONS.map((o) => (
+        {waehlbareZuordnungsStatus(current).map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
           </option>
