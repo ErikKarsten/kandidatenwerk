@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { ABSTAND_MS, berlinTagesbeginn, botOnline, faelligkeit, inAnrufzeit, kuerzlichAngerufeneNummern, pruefeEingabe, SPERRE_MS, statusNachAnruf, telefonE164, type AnrufZeile } from "./ki-anrufe"
+import { ABSTAND_MS, berlinTagesbeginn, botOnline, eintragFuer, faelligkeit, inAnrufzeit, kuerzlichAngerufeneNummern, pruefeEingabe, SPERRE_MS, statusNachAnruf, telefonE164, type AnrufZeile } from "./ki-anrufe"
 import { buildTagesberichtHtml, sendKiTagesbericht, type TagesberichtZeile } from "./cron/ki-tagesbericht"
 import { buildPruefungHtml } from "./cron/ki-pruefung"
 
@@ -49,6 +49,28 @@ describe("KI-Anrufe: Warteschlange (Paket 118)", () => {
     expect(inAnrufzeit(new Date("2026-12-05T09:00:00Z"))).toBe(true) // Sa 10:00
     expect(inAnrufzeit(new Date("2026-12-06T13:59:00Z"))).toBe(true) // So 14:59
     expect(inAnrufzeit(new Date("2026-12-06T14:00:00Z"))).toBe(false) // So 15:00
+  })
+
+  it("ruft alte Kandidaten mit offener Jobwechsel-Aufgabe nach den neuen an (Nachfassen)", () => {
+    // Neu: noch nie nachgefasst → Prio 3, auch wenn es frühere normale KI-Anrufe gab.
+    expect(eintragFuer([zeile(500, "nicht_erreicht")], NOW, 0, "vorqualifiziert", "t1")).toMatchObject({ art: "reaktivierung", aufgabeId: "t1", f: { prio: 3, versuch: 1 } })
+    // Ohne Aufgabe: normaler Ablauf.
+    expect(eintragFuer([], NOW, 0, "neu", null)).toMatchObject({ art: "bewerbung", f: { prio: 1 } })
+    // Team ist dran oder abgeschlossen: nicht anrufen.
+    expect(eintragFuer([], NOW, 0, "in_kontakt", "t1")).toBeNull()
+    expect(eintragFuer([], NOW, 0, "nicht_auf_suche", "t1")).toBeNull()
+    // Nachfass-Anruf vor kurzem: Abstand gilt; vereinbarter Rückruf bleibt Prio 0.
+    expect(eintragFuer([zeile(2, "voicemail", { art: "reaktivierung" })], NOW, 0, "vorqualifiziert", "t1")).toBeNull()
+    const um = new Date(NOW - 60_000).toISOString()
+    expect(eintragFuer([zeile(3, "rueckruf", { art: "reaktivierung", rueckruf_um: um })], NOW, 0, "vorqualifiziert", "t1")).toMatchObject({ f: { prio: 0 } })
+    // Läuft gerade irgendein Anruf: gesperrt.
+    expect(eintragFuer([zeile(SPERRE_MS / 3600_000 / 2, null)], NOW, 0, "vorqualifiziert", "t1")).toBeNull()
+  })
+
+  it("setzt bei alten Kandidaten ohne Wechselwunsch „Derzeit nicht auf Suche“", () => {
+    expect(statusNachAnruf("nicht_auf_suche", "vorqualifiziert", "reaktivierung")).toBe("nicht_auf_suche")
+    expect(statusNachAnruf("profil_aufgenommen", "vorqualifiziert", "reaktivierung")).toBe("in_pruefung")
+    expect(statusNachAnruf("nicht_auf_suche", "neu")).toBe("in_pruefung")
   })
 
   it("merkt sich kürzlich angerufene Nummern, auch in anderer Schreibweise", () => {
