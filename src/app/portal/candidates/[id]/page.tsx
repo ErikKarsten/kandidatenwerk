@@ -12,6 +12,7 @@ import { berufsbildLabel } from "@/lib/berufsbild"
 import { loadBerufsbilder } from "@/lib/berufsbilder-server"
 import { isPortalVisible } from "@/lib/portal-visibility"
 import { portalSiehtAlleLeads, standBeiUns } from "@/lib/portal-alle-leads"
+import { revealsSample } from "@/lib/candidate-tags"
 
 export default async function PortalCandidateDetailPage({
   params,
@@ -49,9 +50,13 @@ export default async function PortalCandidateDetailPage({
   const admin = createSupabaseAdminClient()
   const { data: assignedClient } = await admin
     .from("clients")
-    .select("agency_id")
+    .select("agency_id, campaign_via_client_brand")
     .eq("id", assignment.client_id)
     .maybeSingle()
+
+  // Paket 129: Werben wir über die Kundenmarke, sieht die Kanzlei den ganzen Verlauf - es sind
+  // ihre eigenen Bewerber. Einträge, die eine andere Kanzlei nennen, bleiben intern.
+  const verlauf = assignedClient?.campaign_via_client_brand ? await ladeVerlauf(admin, candidate.id, assignment.client_id) : null
 
   const { data: customFieldDefinitionRows } = assignedClient?.agency_id
     ? await admin
@@ -236,10 +241,50 @@ export default async function PortalCandidateDetailPage({
               </div>
             )}
           </div>
+          {verlauf && (
+            <div className="mt-4 rounded-xl border bg-white p-6" style={{ borderColor: "#dde3ea" }}>
+              <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">Verlauf</span>
+              {verlauf.length === 0 ? (
+                <p className="mt-3 text-sm text-gray-400">Noch keine Einträge.</p>
+              ) : (
+                <ol className="mt-3 flex max-h-[32rem] flex-col gap-3 overflow-y-auto pr-1">
+                  {verlauf.map((h) => (
+                    <li key={h.id} className="border-l-2 pl-3" style={{ borderColor: h.type === "status_change" ? "#1e56a0" : "#dde3ea" }}>
+                      <div className="text-xs text-gray-400">
+                        {new Date(h.created_at).toLocaleString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                        {h.von ? ` · ${h.von}` : ""}
+                      </div>
+                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-gray-800 [overflow-wrap:anywhere]">{h.content}</p>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          )}
         </aside>
       </div>
     </div>
   )
+}
+
+type VerlaufEintrag = { id: string; type: string; content: string; created_at: string; von: string | null }
+
+// Verlauf für Markenkunden (Paket 129) - per Service-Role, die Kanzlei hat keinen RLS-Zugriff auf
+// candidate_history. Ausgeblendet: Einträge mit dem Namen einer anderen Kanzlei, bei der der
+// Kandidat lief, und Hinweise auf Musterdatensätze.
+async function ladeVerlauf(admin: ReturnType<typeof createSupabaseAdminClient>, candidateId: string, clientId: string): Promise<VerlaufEintrag[]> {
+  const [{ data: rows }, { data: andere }] = await Promise.all([
+    admin.from("candidate_history").select("id, type, content, created_at, created_by").eq("candidate_id", candidateId).order("created_at", { ascending: false }).limit(300),
+    admin.from("client_assignments").select("clients(name)").eq("candidate_id", candidateId).neq("client_id", clientId),
+  ])
+  const fremd = (andere ?? [])
+    .map((a) => ((Array.isArray(a.clients) ? a.clients[0] : a.clients) as { name: string } | null)?.name?.trim())
+    .filter((n): n is string => !!n && n.length >= 3)
+  const sichtbar = (rows ?? []).filter((h) => h.content?.trim() && !revealsSample(h.content) && !fremd.some((n) => (h.content ?? "").includes(n)))
+  const ids = [...new Set(sichtbar.map((h) => h.created_by).filter((x): x is string => !!x))]
+  const { data: profile } = ids.length ? await admin.from("profiles").select("id, full_name").in("id", ids) : { data: [] }
+  const name = new Map((profile ?? []).map((p) => [p.id, p.full_name]))
+  return sichtbar.map((h) => ({ id: h.id, type: h.type ?? "note", content: (h.content ?? "").trim(), created_at: h.created_at, von: h.created_by ? name.get(h.created_by) ?? null : null }))
 }
 
 function FieldRow({ label, children }: { label: string; children: React.ReactNode }) {

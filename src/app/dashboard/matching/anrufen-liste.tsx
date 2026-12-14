@@ -1,12 +1,12 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { Fragment, useState, useTransition } from "react"
 import Link from "@/components/app-link"
 import { useBerufsbilder } from "@/components/berufsbild-context"
 import { MAX_VERSUCHE, type VorstellungErgebnis } from "@/lib/vorstellung-text"
 import { vorstellungErgebnisAction } from "./vorstellung-actions"
 
-// Matching → Anrufen (Paket 128): zugeordnete Kandidaten, denen das Team die Kanzlei noch
+// Matching → Vor Vermittlung (Paket 128): zugeordnete Kandidaten, denen das Team die Kanzlei noch
 // vorstellen muss. Die Kanzlei sieht sie erst nach „Hat Interesse“.
 export interface AnrufItem {
   assignmentId: string
@@ -24,6 +24,65 @@ export interface AnrufItem {
   versuche: number
   zustaendig: string | null
   faellig: string | null
+  // Paket 129: Kanzleivorstellung aus dem Kanzleiprofil zum Aufklappen.
+  kanzlei: Kanzleivorstellung | null
+}
+
+export interface Kanzleivorstellung {
+  kurz: string | null
+  intro: string | null
+  benefits: string[]
+  eckdaten: string[]
+  website: string | null
+}
+
+// Spickzettel für den Anruf: kurz, was die Kanzlei ausmacht, dann die Benefits als Stichpunkte.
+function KanzleiInfo({ k, clientId }: { k: Kanzleivorstellung | null; clientId: string }) {
+  if (!k) {
+    return (
+      <p className="text-xs text-gray-500">
+        Für diese Kanzlei ist noch kein Kanzleiprofil gepflegt.{" "}
+        <Link href={`/dashboard/clients/${clientId}`} className="hover:underline" style={{ color: "#1e56a0" }}>
+          Zum Kunden (Reiter Projekt)
+        </Link>
+      </p>
+    )
+  }
+  return (
+    <div className="grid gap-3 text-sm text-gray-700 md:grid-cols-2">
+      <div className="flex flex-col gap-2">
+        {k.kurz && <p className="font-medium text-gray-900">{k.kurz}</p>}
+        {k.intro && <p className="whitespace-pre-line text-xs leading-relaxed text-gray-600">{k.intro}</p>}
+        {k.eckdaten.length > 0 && (
+          <ul className="flex flex-col gap-0.5 text-xs text-gray-600">
+            {k.eckdaten.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        )}
+        {k.website && (
+          <a href={k.website.startsWith("http") ? k.website : `https://${k.website}`} target="_blank" rel="noreferrer" className="text-xs hover:underline" style={{ color: "#1e56a0" }}>
+            {k.website}
+          </a>
+        )}
+      </div>
+      <div>
+        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">Benefits</p>
+        {k.benefits.length > 0 ? (
+          <ul className="flex flex-col gap-1">
+            {k.benefits.map((b) => (
+              <li key={b} className="flex gap-2">
+                <span style={{ color: "#1a9a6a" }}>✓</span>
+                <span>{b}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-gray-400">Keine Benefits gepflegt.</p>
+        )}
+      </div>
+    </div>
+  )
 }
 
 const borderStyle = { borderColor: "#dde3ea" }
@@ -35,6 +94,7 @@ export function AnrufenListe({ items }: { items: AnrufItem[] }) {
   const [stand, setStand] = useState<Map<string, Stand>>(new Map())
   const [versuche, setVersuche] = useState<Map<string, number>>(new Map())
   const [busy, setBusy] = useState<string | null>(null)
+  const [offen, setOffen] = useState<Set<string>>(new Set())
   const [, startTransition] = useTransition()
 
   function ergebnis(i: AnrufItem, e: VorstellungErgebnis) {
@@ -79,8 +139,10 @@ export function AnrufenListe({ items }: { items: AnrufItem[] }) {
             const n = versuche.get(i.assignmentId) ?? i.versuche
             const entscheiden = n >= MAX_VERSUCHE
             const laeuft = busy === i.assignmentId
+            const aufgeklappt = offen.has(i.assignmentId)
             return (
-              <tr key={i.assignmentId} className="border-b align-top last:border-0" style={{ borderColor: "#eef2f6" }}>
+              <Fragment key={i.assignmentId}>
+              <tr className={aufgeklappt ? "align-top" : "border-b align-top last:border-0"} style={{ borderColor: "#eef2f6" }}>
                 <td className="px-4 py-2.5">
                   <Link href={`/dashboard/candidates/${i.candidateId}`} className="font-medium hover:underline" style={{ color: "#1e56a0" }}>
                     {i.name}
@@ -99,6 +161,15 @@ export function AnrufenListe({ items }: { items: AnrufItem[] }) {
                     {i.clientName}
                   </Link>
                   {i.campaignTitle && <div className="text-xs text-gray-500">{i.campaignTitle}</div>}
+                  <button
+                    type="button"
+                    onClick={() => setOffen((prev) => { const n = new Set(prev); if (n.has(i.assignmentId)) n.delete(i.assignmentId); else n.add(i.assignmentId); return n })}
+                    className="mt-1 inline-flex items-center gap-1 text-xs font-medium hover:underline"
+                    style={{ color: "#1e56a0" }}
+                    aria-expanded={aufgeklappt}
+                  >
+                    {aufgeklappt ? "▾" : "▸"} Kanzleivorstellung
+                  </button>
                 </td>
                 <td className="px-4 py-2.5 text-gray-500">
                   {new Date(i.seit).toLocaleDateString("de-DE")}
@@ -152,6 +223,16 @@ export function AnrufenListe({ items }: { items: AnrufItem[] }) {
                   )}
                 </td>
               </tr>
+              {aufgeklappt && (
+                <tr className="border-b last:border-0" style={{ borderColor: "#eef2f6" }}>
+                  <td colSpan={4} className="px-4 pb-4">
+                    <div className="rounded-lg border px-4 py-3" style={{ borderColor: "#eef2f6", backgroundColor: "#f8fafc" }}>
+                      <KanzleiInfo k={i.kanzlei} clientId={i.clientId} />
+                    </div>
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             )
           })}
         </tbody>

@@ -74,7 +74,7 @@ describe("KI-Anrufe: Warteschlange (Paket 118)", () => {
     expect(html).toContain("/dashboard/candidates/a1")
     expect(html).toContain("Inna &lt;Test&gt;")
     expect(html).toContain("Steuerfachangestellte · KI-Anruf · seit 01.12.2026")
-    expect(html).toContain("status=in_pruefung")
+    expect(html).toContain("matching?tab=pruefung")
   })
 })
 

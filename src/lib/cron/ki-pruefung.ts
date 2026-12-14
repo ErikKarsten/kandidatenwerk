@@ -34,7 +34,7 @@ function datum(iso: string): string {
   return new Date(iso).toLocaleDateString("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric" })
 }
 
-export const PRUEF_LINK = `${APP_BASE_URL}/dashboard/candidates?status=in_pruefung`
+export const PRUEF_LINK = `${APP_BASE_URL}/dashboard/matching?tab=pruefung`
 
 export function buildPruefungHtml(liste: PruefKandidat[]): string {
   const items = liste

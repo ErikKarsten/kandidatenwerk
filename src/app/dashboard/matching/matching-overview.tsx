@@ -11,6 +11,7 @@ import { assignmentStatusLabel } from "@/lib/assignment-status"
 import { formatRadius } from "@/lib/radius"
 import { assignFromMatchingAction, dismissMatchAction, undoDismissMatchAction } from "./actions"
 import { AnrufenListe, type AnrufItem } from "./anrufen-liste"
+import { PruefListe, RueckrufListe, type PruefItem, type RueckrufItem } from "./pruef-listen"
 
 export interface MatchItem {
   candidateId: string
@@ -35,26 +36,31 @@ export interface MatchGroup {
   items: MatchItem[]
 }
 
-export interface DismissedMatch {
-  candidateId: string
-  campaignId: string
-  candidateName: string
-  campaignTitle: string
-  clientName: string | null
-  dismissedAt: string
-  reason: string | null
-  by: string | null
-}
+// Paket 129: "Offen" heißt "Ohne Zuordnung", "Nicht vorgeschlagen" ist raus (Rückgängig geht
+// weiter direkt in der Zeile), dazu "In Prüfung" und "Rückruf gewünscht".
+export type MatchingTab = "pruefung" | "offen" | "anrufen" | "rueckruf"
 
 const borderStyle = { borderColor: "#dde3ea" }
 const COLLAPSED_ROWS = 5
 
 type Done = { kind: "assigned" } | { kind: "dismissed" } | { kind: "error"; message: string }
 
-export function MatchingOverview({ groups, dismissed, anrufen }: { groups: MatchGroup[]; dismissed: DismissedMatch[]; anrufen: AnrufItem[] }) {
+export function MatchingOverview({
+  initialTab,
+  groups,
+  anrufen,
+  pruefung,
+  rueckruf,
+}: {
+  initialTab: MatchingTab
+  groups: MatchGroup[]
+  anrufen: AnrufItem[]
+  pruefung: PruefItem[]
+  rueckruf: RueckrufItem[]
+}) {
   const router = useRouter()
   const bb = useBerufsbilder()
-  const [tab, setTab] = useState<"offen" | "anrufen" | "nicht">("offen")
+  const [tab, setTab] = useState<MatchingTab>(initialTab)
   const [q, setQ] = useState("")
   const [onlyNew, setOnlyNew] = useState(false)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -125,9 +131,10 @@ export function MatchingOverview({ groups, dismissed, anrufen }: { groups: Match
       <div className="flex flex-wrap items-center gap-2">
         {(
           [
-            ["offen", `Offen (${total})`],
-            ["anrufen", `Anrufen (${anrufen.length})`],
-            ["nicht", `Nicht vorgeschlagen (${dismissed.length})`],
+            ["pruefung", `In Prüfung (${pruefung.length})`],
+            ["offen", `Ohne Zuordnung (${total})`],
+            ["anrufen", `Vor Vermittlung (${anrufen.length})`],
+            ["rueckruf", `Rückruf gewünscht (${rueckruf.length})`],
           ] as const
         ).map(([value, label]) => (
           <button
@@ -135,6 +142,8 @@ export function MatchingOverview({ groups, dismissed, anrufen }: { groups: Match
             type="button"
             onClick={() => {
               setTab(value)
+              // Reiter in der Adresse merken (Link aus der Seitenleiste / Prüf-Mail), ohne neu zu laden.
+              window.history.replaceState(null, "", value === "offen" ? "/dashboard/matching" : `/dashboard/matching?tab=${value}`)
               if (value !== "offen") router.refresh()
             }}
             className="rounded-md border px-3 py-1.5 text-sm font-medium"
@@ -226,7 +235,7 @@ export function MatchingOverview({ groups, dismissed, anrufen }: { groups: Match
                         </td>
                         <td className="px-4 py-2.5 text-right">
                           {state?.kind === "assigned" ? (
-                            <span className="text-xs font-medium" style={{ color: "#1a9a6a" }}>Zugeordnet – jetzt unter „Anrufen“</span>
+                            <span className="text-xs font-medium" style={{ color: "#1a9a6a" }}>Zugeordnet – jetzt unter „Vor Vermittlung“</span>
                           ) : state?.kind === "dismissed" ? (
                             <span className="text-xs text-gray-500">
                               Nicht vorgeschlagen ·{" "}
@@ -303,60 +312,9 @@ export function MatchingOverview({ groups, dismissed, anrufen }: { groups: Match
 
       {tab === "anrufen" && <AnrufenListe items={anrufen} />}
 
-      {tab === "nicht" && (
-        <div className="overflow-x-auto rounded-xl border bg-white" style={borderStyle}>
-          {dismissed.length === 0 ? (
-            <p className="p-6 text-sm text-gray-400">Noch niemand wurde „nicht vorgeschlagen“.</p>
-          ) : (
-            <table className="w-full min-w-[760px] text-sm">
-              <thead>
-                <tr className="border-b text-left text-xs text-gray-500" style={{ borderColor: "#eef2f6" }}>
-                  <th className="px-4 py-2 font-medium">Kandidat</th>
-                  <th className="px-4 py-2 font-medium">Kampagne</th>
-                  <th className="px-4 py-2 font-medium">Grund</th>
-                  <th className="px-4 py-2 font-medium">Wann / wer</th>
-                  <th className="px-4 py-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {dismissed.map((d) => {
-                  const k = key(d.campaignId, d.candidateId)
-                  return (
-                    <tr key={k} className="border-b last:border-0" style={{ borderColor: "#eef2f6" }}>
-                      <td className="px-4 py-2.5">
-                        <Link href={`/dashboard/candidates/${d.candidateId}`} className="font-medium hover:underline" style={{ color: "#1e56a0" }}>
-                          {d.candidateName}
-                        </Link>
-                      </td>
-                      <td className="px-4 py-2.5 text-gray-600">
-                        {d.clientName ? `${d.clientName} – ` : ""}
-                        {d.campaignTitle}
-                      </td>
-                      <td className="px-4 py-2.5 text-gray-600">{d.reason ?? "—"}</td>
-                      <td className="px-4 py-2.5 text-gray-500">
-                        {new Date(d.dismissedAt).toLocaleDateString("de-DE")}
-                        {d.by && <div className="text-xs text-gray-400">{d.by}</div>}
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        <button
-                          type="button"
-                          disabled={busy === k}
-                          onClick={() => undo(d.campaignId, d.candidateId)}
-                          className="rounded-md border bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                          style={borderStyle}
-                        >
-                          {busy === k ? "…" : "Rückgängig"}
-                        </button>
-                        {done.get(k)?.kind === "error" && <div className="text-xs text-red-600">{(done.get(k) as { message: string }).message}</div>}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
-      )}
+      {tab === "pruefung" && <PruefListe items={pruefung} />}
+
+      {tab === "rueckruf" && <RueckrufListe items={rueckruf} />}
 
       {selected && (
         <CandidatePanel

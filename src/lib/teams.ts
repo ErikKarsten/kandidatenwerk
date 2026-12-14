@@ -74,3 +74,31 @@ export function canCreateSamples(profile: { role: string | null; team: string | 
 export function canSeeSamples(profile: { role: string | null; team: string | null } | null): boolean {
   return canCreateSamples(profile)
 }
+
+// Rollen im Team (Paket 129): was jemand macht - mehrere möglich. Unabhängig von den Rechten
+// (Admin/Mitarbeiter) und vom Team. Die Auswahl "Key Account Manager" beim Kunden zeigt nur
+// Personen mit dieser Rolle.
+export const ROLLEN_OPTIONS = [
+  { value: "vertrieb", label: "Vertrieb" },
+  { value: "key_account_manager", label: "Key Account Manager" },
+  { value: "recruiter", label: "Recruiter" },
+  { value: "backoffice", label: "Backoffice" },
+] as const
+
+export type Rolle = (typeof ROLLEN_OPTIONS)[number]["value"]
+export const KAM_ROLLE: Rolle = "key_account_manager"
+
+export function isRolle(value: unknown): value is Rolle {
+  return ROLLEN_OPTIONS.some((o) => o.value === value)
+}
+
+export function rolleLabel(rolle: string): string {
+  return ROLLEN_OPTIONS.find((o) => o.value === rolle)?.label ?? rolle
+}
+
+// Auswahl Key Account Manager: Personen mit der Rolle, dazu der aktuell eingetragene KAM
+// (auch ohne Rolle, damit er nicht verschwindet). Hat noch niemand die Rolle, alle zeigen.
+export function kamAuswahl<T extends { id: string; rollen?: string[] | null }>(team: T[], aktuell: string | null): T[] {
+  const mitRolle = team.filter((t) => (t.rollen ?? []).includes(KAM_ROLLE) || t.id === aktuell)
+  return mitRolle.some((t) => (t.rollen ?? []).includes(KAM_ROLLE)) ? mitRolle : team
+}

@@ -4,10 +4,11 @@ import { useLayoutEffect, useRef, useState, useTransition } from "react"
 import { useGoBack } from "@/components/navigation-tracker"
 import { useRouter } from "next/navigation"
 import Link from "@/components/app-link"
-import { Briefcase, Check, ChevronDown, ListTodo, Mail, MapPin, Megaphone, MoreHorizontal, Phone, Trash2, type LucideIcon } from "lucide-react"
+import { Briefcase, Check, ChevronDown, ListTodo, Mail, MapPin, Megaphone, MoreHorizontal, Phone, Sparkles, Trash2, type LucideIcon } from "lucide-react"
 import { updateCandidateStatusAction } from "@/app/dashboard/candidates/actions"
 import {
   saveDescriptionAction,
+  formatDescriptionAction,
   saveOpenQuestionsAction,
   archiveCandidateAction,
   deleteCandidateAction,
@@ -423,7 +424,7 @@ export function CandidateDetail({ candidate, canSeeSamples = true, history, file
         {/* Rechte Spalte */}
         <div className="flex flex-col gap-4">
           <ClientNotesSection notes={clientNotes} />
-          <DescriptionSection candidateId={candidate.id} notes={candidate.notes} />
+          <DescriptionSection candidateId={candidate.id} notes={candidate.notes} format />
           <DescriptionSection
             candidateId={candidate.id}
             notes={candidate.offene_fragen}
@@ -491,12 +492,15 @@ function DescriptionSection({
   label = "Beschreibung",
   placeholder = "Notizen zum Kandidaten…",
   save = saveDescriptionAction,
+  format = false,
 }: {
   candidateId: string
   notes: string | null
   label?: string
   placeholder?: string
   save?: (candidateId: string, text: string) => Promise<{ error: string } | null>
+  // Paket 129: Knopf "Text formatieren" (KI) - nur bei der Beschreibung.
+  format?: boolean
 }) {
   const [value, setValue] = useState(notes ?? "")
   const [savedValue, setSavedValue] = useState(notes ?? "")
@@ -506,6 +510,8 @@ function DescriptionSection({
   const [expanded, setExpanded] = useState(false)
   const [tooLong, setTooLong] = useState(false)
   const textarea = useRef<HTMLTextAreaElement>(null)
+  const [formatting, startFormat] = useTransition()
+  const [vorher, setVorher] = useState<string | null>(null)
   const dirty = value !== savedValue
   useUnsavedWarning(dirty)
 
@@ -539,12 +545,40 @@ function DescriptionSection({
     })
   }
 
+  function handleFormat() {
+    if (formatting || !value.trim()) return
+    setError(null)
+    const original = value
+    startFormat(async () => {
+      const result = await safeAction(() => formatDescriptionAction(candidateId, original))
+      if (!result || "error" in result) {
+        setError(result?.error ?? "Text konnte nicht formatiert werden.")
+        return
+      }
+      setVorher(original)
+      setValue(result.text)
+      setExpanded(true)
+    })
+  }
+
   return (
     <div className="rounded-xl border bg-white p-4" style={{ borderColor: "#dde3ea" }}>
       {/* Speichern oben (Paket 67) - bei langen Texten kein Scrollen bis ans Ende. */}
       <div className="mb-2 flex min-h-[30px] items-center justify-between gap-2">
         <label className="block text-sm font-semibold text-gray-700">{label}</label>
         <div className="flex items-center gap-1.5">
+          {format && (
+            <button
+              type="button"
+              onClick={handleFormat}
+              disabled={formatting || pending || !value.trim()}
+              title="Text per KI in Form bringen: Beschreibung in Stichpunkten und Werdegang der letzten 10 Jahre. Wird erst mit „Speichern“ übernommen."
+              className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              style={{ borderColor: "#dde3ea" }}
+            >
+              <Sparkles size={13} /> {formatting ? "Formatiert…" : "Text formatieren"}
+            </button>
+          )}
           <CopyButton value={value} />
           {dirty || pending ? (
             <button
@@ -567,6 +601,18 @@ function DescriptionSection({
         </div>
       </div>
       {error && <p className="mb-1 text-xs text-red-600">{error}</p>}
+      {vorher !== null && dirty && (
+        <p className="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-amber-700">
+          Von der KI formatiert – bitte prüfen und speichern.
+          <button
+            type="button"
+            onClick={() => { setValue(vorher); setVorher(null) }}
+            className="font-medium underline"
+          >
+            Rückgängig
+          </button>
+        </p>
+      )}
       <textarea
         ref={textarea}
         rows={4}
