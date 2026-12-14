@@ -46,3 +46,29 @@ describe("Beschreibung formatieren", () => {
     expect(maskKontakt("a@b.de +49 171 1234567")).toBe("[E-Mail] [Telefon]")
   })
 })
+
+describe("Wohngebiets-PLZ (Paket 132)", async () => {
+  const { istWohnPlz, nearestPlz, plzWithin, geocodePlz } = await import("./geocode-plz")
+  const { pickSamplePeople } = await import("./sample-candidates")
+
+  it("Postfach-PLZ zählen nicht als Wohnort, bleiben aber geocodierbar", () => {
+    expect(istWohnPlz("80240")).toBe(false)
+    expect(istWohnPlz("81539")).toBe(true)
+    expect(geocodePlz("80240")).not.toBeNull()
+  })
+
+  it("Umkreis und nächste PLZ liefern nur Wohngebiete", () => {
+    const m = geocodePlz("80331")!
+    expect(plzWithin(m.lat, m.lng, 15).every(istWohnPlz)).toBe(true)
+    const p = geocodePlz("80240")!
+    expect(istWohnPlz(nearestPlz(p.lat, p.lng))).toBe(true)
+  })
+
+  it("Musterdatensätze bekommen auch bei einer Postfach-PLZ nur Wohngebiets-PLZ", () => {
+    let seed = 1
+    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+    for (const plz of ["80240", "80331", "10117"]) {
+      expect(pickSamplePeople(plz, {}, random).every((p) => istWohnPlz(p.plz))).toBe(true)
+    }
+  })
+})

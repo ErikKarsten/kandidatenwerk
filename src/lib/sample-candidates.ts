@@ -7,7 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@/types/database"
 import { fetchBerufsbilder } from "@/lib/berufsbild-db"
-import { geocodePlz, plzWithin } from "@/lib/geocode-plz"
+import { geocodePlz, istWohnPlz, nearestPlz, plzWithin } from "@/lib/geocode-plz"
 import { generateText } from "@/lib/llm"
 import { SAMPLE_TAG } from "@/lib/candidate-tags"
 import { cleanWerdegang } from "@/lib/cv-werdegang"
@@ -101,12 +101,14 @@ export function pickSamplePeople(
   const center = geocodePlz(plz)
   if (!center) throw new Error(`PLZ ${plz} ist unbekannt.`)
   const pool = plzWithin(center.lat, center.lng, SAMPLE_RADIUS_KM).filter((p) => p !== plz)
+  // Nur Wohngebiets-PLZ (Paket 132): ist die Kampagnen-PLZ ein Postfach, die nächste echte.
+  const ersatz = istWohnPlz(plz) ? plz : nearestPlz(center.lat, center.lng) ?? plz
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1))
     ;[pool[i], pool[j]] = [pool[j], pool[i]]
   }
   return Array.from({ length: SAMPLE_COUNT }, (_, i) => ({
-    plz: pool[i] ?? plz,
+    plz: pool[i] ?? ersatz,
     geschlecht: random() < 0.5 ? "weiblich" : "männlich",
     herkunft: pickNameOrigin(random),
     software: opts.software ?? "DATEV",

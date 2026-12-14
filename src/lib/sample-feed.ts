@@ -147,6 +147,7 @@ export async function runSampleFeed(
       } else {
         if (deadline - Date.now() < GENERATE_RESERVE_MS) break
         const plz = campaign.plz && geocodePlz(campaign.plz) ? campaign.plz : nearestPlz(points[0].lat, points[0].lng)
+        // pickSamplePeople vergibt nur Wohngebiets-PLZ im Umkreis (Paket 132).
         if (!plz) throw new Error("Kampagne ohne verwertbare PLZ")
         const [person] = pickSamplePeople(plz)
         const generated = await generateSamples({ value: campaign.berufsbild!, label: labels.get(campaign.berufsbild!) ?? campaign.berufsbild! }, [person])
