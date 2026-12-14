@@ -19,7 +19,6 @@ import {
   Handshake,
   Search,
   BarChart3,
-  ClipboardCheck,
   PhoneCall,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -51,11 +50,9 @@ interface NavEntry {
   plain?: boolean
 }
 
-// Paket 118: Kandidaten "in Prüfung" (u. a. nach KI-Anrufen) als eigener Eintrag mit Zähler;
-// seit Paket 129 als Reiter im Matching.
-const IN_PRUEFUNG_HREF = "/dashboard/matching?tab=pruefung"
+// "In Prüfung" ist seit Paket 129 ein Reiter im Matching; der eigene Eintrag ist seit Paket 131 raus.
 
-function buildNavGroups(counts: { candidates: number; clients: number; tasks: number; matching: number; inPruefung: number }): { heading?: string; items: NavEntry[] }[] {
+function buildNavGroups(counts: { candidates: number; clients: number; tasks: number; matching: number }): { heading?: string; items: NavEntry[] }[] {
   return [
     {
       items: [
@@ -67,7 +64,6 @@ function buildNavGroups(counts: { candidates: number; clients: number; tasks: nu
       heading: "Kandidaten",
       items: [
         { href: "/dashboard/candidates", label: "Alle Kandidaten", icon: UserSearch, badge: counts.candidates },
-        { href: IN_PRUEFUNG_HREF, label: "In Prüfung", icon: ClipboardCheck, badge: counts.inPruefung > 0 ? counts.inPruefung : undefined },
         { href: "/dashboard/leads", label: "Nach Kampagnen", icon: LayoutGrid },
         { href: "/dashboard/matching", label: "Matching", icon: Handshake, badge: counts.matching },
         { href: "/dashboard/map", label: "Karte", icon: MapPin },
@@ -98,7 +94,6 @@ function isActive(pathname: string, href: string, params: URLSearchParams | null
   // Einträge mit Filter (Paket 118; seit 129 Matching-Reiter) sind nur genau dort aktiv.
   const [path, query] = href.split("?")
   if (query) return pathname === path && [...new URLSearchParams(query)].every(([k, v]) => params?.get(k) === v)
-  if (href === "/dashboard/matching" && pathname === href && params?.get("tab") === "pruefung") return false
   return href === "/dashboard" ? pathname === "/dashboard" : pathname === href || pathname.startsWith(href + "/")
 }
 
@@ -160,7 +155,6 @@ export function Sidebar({
   clientsCount = 0,
   myOpenTasksCount = 0,
   matchingCount = 0,
-  inPruefungCount = 0,
   userName,
   isAdmin,
   openBugReportsCount = 0,
@@ -172,7 +166,6 @@ export function Sidebar({
   // Offene Matching-Vorschläge (Paket 96).
   matchingCount?: number
   // Kandidaten "in Prüfung" (Paket 118).
-  inPruefungCount?: number
   userName: string
   isAdmin: boolean
   openBugReportsCount?: number
@@ -181,7 +174,7 @@ export function Sidebar({
 }) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const groups = buildNavGroups({ candidates: candidatesCount, clients: clientsCount, tasks: myOpenTasksCount, matching: matchingCount, inPruefung: inPruefungCount })
+  const groups = buildNavGroups({ candidates: candidatesCount, clients: clientsCount, tasks: myOpenTasksCount, matching: matchingCount })
   const [searchOpen, setSearchOpen] = useState(false)
 
   // Start bewusst ausgeklappt (= Server-/Erstrender-Zustand), der localStorage-Wert wird

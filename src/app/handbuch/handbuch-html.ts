@@ -318,7 +318,7 @@ footer.end { color: var(--ink-faint); font-size: 14px; padding-top: 6px; }
       <p class="kicker">Alles vor der Vermittlung an einem Ort, damit kein Kandidat liegen bleibt.</p>
       <p>Das Matching hat vier Reiter:</p>
       <ul>
-        <li><span class="ui">In Prüfung</span>: Kandidaten mit Status „In Prüfung“, meist nach einem Gespräch mit dem KI-Telefonisten. Daneben steht die Zusammenfassung des letzten KI-Anrufs. Den Status setzt ihr direkt in der Zeile. Der Eintrag „In Prüfung“ in der Seitenleiste und die tägliche Prüf-Mail führen hierher.</li>
+        <li><span class="ui">In Prüfung</span>: Kandidaten mit Status „In Prüfung“, meist nach einem Gespräch mit dem KI-Telefonisten. Daneben steht die Zusammenfassung des letzten KI-Anrufs. Den Status setzt ihr direkt in der Zeile. Die tägliche Prüf-Mail führt hierher.</li>
         <li><span class="ui">Ohne Zuordnung</span>: vorqualifizierte Kandidaten, die zu einer Kanzlei-Kampagne passen, gruppiert nach Kampagne. Die Zahl im Menü zeigt, wie viele Vorschläge offen sind.</li>
         <li><span class="ui">Vor Vermittlung</span>: zugeordnet, aber noch nicht angerufen (siehe oben). Unter dem Kanzleinamen klappt ihr die <span class="ui">Kanzleivorstellung</span> auf: Kurzbeschreibung, Intro, Eckdaten und Benefits aus dem Kanzleiprofil – alles, was ihr im Anruf erzählen könnt.</li>
         <li><span class="ui">Rückruf gewünscht</span>: Bewerber, die dem KI-Telefonisten gesagt haben, dass sie lieber mit einem Menschen sprechen. Mit Telefonnummer, Wunschzeit und dem Gespräch zum Aufklappen. Nach dem Anruf Status setzen und <span class="ui">Angerufen – erledigt</span> klicken; das hakt die Aufgabe ab.</li>
