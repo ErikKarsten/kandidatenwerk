@@ -51,8 +51,9 @@ interface NavEntry {
   plain?: boolean
 }
 
-// Paket 118: Kandidaten "in Prüfung" (u. a. nach KI-Anrufen) als eigener Eintrag mit Zähler.
-const IN_PRUEFUNG_HREF = "/dashboard/candidates?status=in_pruefung"
+// Paket 118: Kandidaten "in Prüfung" (u. a. nach KI-Anrufen) als eigener Eintrag mit Zähler;
+// seit Paket 129 als Reiter im Matching.
+const IN_PRUEFUNG_HREF = "/dashboard/matching?tab=pruefung"
 
 function buildNavGroups(counts: { candidates: number; clients: number; tasks: number; matching: number; inPruefung: number }): { heading?: string; items: NavEntry[] }[] {
   return [
@@ -93,11 +94,11 @@ function buildNavGroups(counts: { candidates: number; clients: number; tasks: nu
 const SETTINGS_HREF = "/dashboard/einstellungen"
 const BUG_REPORTS_HREF = "/dashboard/fehlermeldungen"
 
-function isActive(pathname: string, href: string, status: string | null = null): boolean {
-  // Einträge mit Filter (Paket 118) sind nur bei genau diesem Filter aktiv, "Alle Kandidaten" dann nicht.
+function isActive(pathname: string, href: string, params: URLSearchParams | null = null): boolean {
+  // Einträge mit Filter (Paket 118; seit 129 Matching-Reiter) sind nur genau dort aktiv.
   const [path, query] = href.split("?")
-  if (query) return pathname === path && status === new URLSearchParams(query).get("status")
-  if (href === "/dashboard/candidates" && pathname === href && status === "in_pruefung") return false
+  if (query) return pathname === path && [...new URLSearchParams(query)].every(([k, v]) => params?.get(k) === v)
+  if (href === "/dashboard/matching" && pathname === href && params?.get("tab") === "pruefung") return false
   return href === "/dashboard" ? pathname === "/dashboard" : pathname === href || pathname.startsWith(href + "/")
 }
 
@@ -179,7 +180,7 @@ export function Sidebar({
   logoUrl?: string | null
 }) {
   const pathname = usePathname()
-  const statusParam = useSearchParams().get("status")
+  const searchParams = useSearchParams()
   const groups = buildNavGroups({ candidates: candidatesCount, clients: clientsCount, tasks: myOpenTasksCount, matching: matchingCount, inPruefung: inPruefungCount })
   const [searchOpen, setSearchOpen] = useState(false)
 
@@ -258,7 +259,7 @@ export function Sidebar({
                 </span>
               ))}
             {group.items.map((item) => (
-              <NavItem key={item.href} {...item} collapsed={collapsed} active={isActive(pathname, item.href, statusParam)} />
+              <NavItem key={item.href} {...item} collapsed={collapsed} active={isActive(pathname, item.href, searchParams)} />
             ))}
           </div>
         ))}

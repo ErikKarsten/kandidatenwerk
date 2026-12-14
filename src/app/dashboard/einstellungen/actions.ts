@@ -1,6 +1,6 @@
 "use server"
 
-import { isTeam, type Team } from "@/lib/teams"
+import { isRolle, isTeam, type Rolle, type Team } from "@/lib/teams"
 import { createPasswordLink } from "@/lib/password-link"
 import { APP_BASE_URL } from "@/lib/app-url"
 import { revalidatePath } from "next/cache"
@@ -85,8 +85,14 @@ export interface TeamMember {
   role: "agency_admin" | "agency_member"
   // Team zusätzlich zur Rolle (Paket 44).
   team: Team | null
+  // Rollen im Team (Paket 129): Vertrieb, Key Account Manager, Recruiter, Backoffice.
+  rollen: Rolle[]
   phone: string | null
   avatarUrl: string | null
+}
+
+function rollenFrom(formData: FormData): Rolle[] {
+  return [...new Set(formData.getAll("rollen").filter(isRolle))]
 }
 
 function teamFrom(formData: FormData): Team | null {
@@ -107,7 +113,7 @@ export async function getTeamMembers(agencyId: string): Promise<TeamMember[]> {
   if (staffError) return []
   const { data: profiles } = await supabase
     .from("profiles")
-    .select("id, full_name, email, role, team, phone, avatar_path")
+    .select("id, full_name, email, role, team, rollen, phone, avatar_path")
     .eq("agency_id", agencyId)
     .in("role", ["agency_admin", "agency_member"])
     .order("created_at", { ascending: true })
@@ -132,6 +138,7 @@ export async function inviteTeamMemberAction(formData: FormData): Promise<{ erro
   const phone = String(formData.get("phone") ?? "").trim()
   const role = formData.get("role") === "agency_admin" ? "agency_admin" : "agency_member"
   const team = teamFrom(formData)
+  const inviteRollen = rollenFrom(formData)
   const avatar = formData.get("avatar") as File | null
   if (!fullName) return { error: "Name ist ein Pflichtfeld." }
   if (!trimmedEmail) return { error: "E-Mail-Adresse ist ein Pflichtfeld." }
@@ -177,6 +184,7 @@ export async function inviteTeamMemberAction(formData: FormData): Promise<{ erro
     id: data.user.id,
     role,
     team,
+    rollen: inviteRollen,
     agency_id: ownProfile.agency_id,
     email: trimmedEmail,
     full_name: fullName,
@@ -202,6 +210,7 @@ export async function updateTeamMemberAction(profileId: string, formData: FormDa
   const phone = String(formData.get("phone") ?? "").trim()
   const role = String(formData.get("role") ?? "")
   const team = teamFrom(formData)
+  const rollen = rollenFrom(formData)
   const avatar = formData.get("avatar") as File | null
   if (!name) return { error: "Name ist ein Pflichtfeld." }
   if (role !== "agency_admin" && role !== "agency_member") return { error: "Ungültige Rolle." }
@@ -239,7 +248,7 @@ export async function updateTeamMemberAction(profileId: string, formData: FormDa
     }
   }
 
-  const { error } = await admin.from("profiles").update({ full_name: name, role, team, phone: phone || null, avatar_path: avatarPath }).eq("id", profileId)
+  const { error } = await admin.from("profiles").update({ full_name: name, role, team, rollen, phone: phone || null, avatar_path: avatarPath }).eq("id", profileId)
   if (error) return { error: error.message }
   revalidatePath("/dashboard/einstellungen")
   return null

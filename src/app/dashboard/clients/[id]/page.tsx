@@ -123,7 +123,7 @@ export default async function ClientDetailPage({
       .eq("client_id", id)
       .order("created_at", { ascending: false })
       .limit(300),
-    supabase.from("profiles").select("id, full_name, role").in("role", ["agency_admin", "agency_member"]).order("full_name"),
+    supabase.from("profiles").select("id, full_name, role, rollen").in("role", ["agency_admin", "agency_member"]).order("full_name"),
     supabase.auth.getUser(),
     // Standorte (Paket 16, T-75) - Kanzleiprofil, Stammdaten und Stellen.
     supabase.from("client_locations").select("id, strasse, plz, ort, lat, lng, is_primary").eq("client_id", id).order("created_at"),
@@ -157,7 +157,8 @@ export default async function ClientDetailPage({
     created_by: t.created_by,
     assigneeName: assigneeLabel(t, ((Array.isArray(t.assignee) ? t.assignee[0] : t.assignee) as { full_name: string | null } | null)?.full_name ?? null),
   }))
-  const team = (teamRows ?? []).map((t) => ({ id: t.id, full_name: t.full_name }))
+  // rollen (Paket 129): die KAM-Auswahl im Reiter Projekt zeigt nur Key Account Manager.
+  const team = (teamRows ?? []).map((t) => ({ id: t.id, full_name: t.full_name, rollen: t.rollen ?? [] }))
   const nameOf = (profileId: string | null) => (profileId ? team.find((t) => t.id === profileId)?.full_name ?? "Unbekannt" : "System")
   const commentFiles = (fileRows ?? []).filter((f) => f.comment_id)
   const project = {

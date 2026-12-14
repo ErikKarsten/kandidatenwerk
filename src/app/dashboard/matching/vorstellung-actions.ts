@@ -1,6 +1,6 @@
 "use server"
 
-// Ergebnis des Vorstellungsanrufs (Paket 128) - aus Matching → Anrufen und von der
+// Ergebnis des Vorstellungsanrufs (Paket 128) - aus Matching → Vor Vermittlung und von der
 // Kandidatenseite (Zuordnung). Logik in src/lib/vorstellung.ts.
 import { revalidatePath } from "next/cache"
 import { createSupabaseServerClient } from "@/lib/supabase-server"

@@ -1,6 +1,6 @@
 "use client"
 
-import { TEAM_OPTIONS, teamLabel } from "@/lib/teams"
+import { ROLLEN_OPTIONS, TEAM_OPTIONS, rolleLabel, teamLabel, type Rolle } from "@/lib/teams"
 import { useMemo, useState, useTransition } from "react"
 import { MetaCampaignsTab } from "./meta-campaigns-tab"
 import { ClaudeZugang } from "@/components/claude-zugang"
@@ -471,6 +471,28 @@ function PasswordLinkBox({ profileId, name }: { profileId: string; name: string 
 
 // Team-Mitglieder: Name und E-Mail Pflicht, Telefon und Foto optional (Paket 24). Beim Key
 // Account Manager erscheinen sie als Ansprechpartner im Kundenportal.
+// Rollen im Team (Paket 129) - mehrere möglich, z. B. Vertrieb und Key Account Manager.
+function RollenAuswahl({ value, onChange }: { value: Rolle[]; onChange: (v: Rolle[]) => void }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs font-medium text-gray-600">Rollen</span>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {ROLLEN_OPTIONS.map((o) => (
+          <label key={o.value} className="flex items-center gap-1.5 text-sm text-gray-700">
+            <input
+              type="checkbox"
+              className="accent-[#1e56a0]"
+              checked={value.includes(o.value)}
+              onChange={(e) => onChange(e.target.checked ? [...value, o.value] : value.filter((r) => r !== o.value))}
+            />
+            {o.label}
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function TeamTab({ team, ownProfileId }: { team: TeamMember[]; ownProfileId: string }) {
   const router = useRouter()
 
@@ -480,6 +502,7 @@ function TeamTab({ team, ownProfileId }: { team: TeamMember[]; ownProfileId: str
   const [inviteAvatar, setInviteAvatar] = useState<File | null>(null)
   const [inviteRole, setInviteRole] = useState<"agency_admin" | "agency_member">("agency_member")
   const [inviteTeam, setInviteTeam] = useState("")
+  const [inviteRollen, setInviteRollen] = useState<Rolle[]>([])
   const [invitePending, startInviteTransition] = useTransition()
   const [inviteError, setInviteError] = useState<string | null>(null)
   const [inviteKey, setInviteKey] = useState(0)
@@ -493,6 +516,7 @@ function TeamTab({ team, ownProfileId }: { team: TeamMember[]; ownProfileId: str
   const [editAvatar, setEditAvatar] = useState<File | null>(null)
   const [editRole, setEditRole] = useState<"agency_admin" | "agency_member">("agency_member")
   const [editTeam, setEditTeam] = useState("")
+  const [editRollen, setEditRollen] = useState<Rolle[]>([])
   const [editError, setEditError] = useState<string | null>(null)
   const [editPending, startEditTransition] = useTransition()
 
@@ -503,6 +527,7 @@ function TeamTab({ team, ownProfileId }: { team: TeamMember[]; ownProfileId: str
     setEditAvatar(null)
     setEditRole(m.role)
     setEditTeam(m.team ?? "")
+    setEditRollen(m.rollen ?? [])
     setEditError(null)
     setRemoveConfirmId(null)
   }
@@ -515,6 +540,7 @@ function TeamTab({ team, ownProfileId }: { team: TeamMember[]; ownProfileId: str
     fd.set("phone", editPhone)
     fd.set("role", editRole)
     fd.set("team", editTeam)
+    for (const r of editRollen) fd.append("rollen", r)
     if (editAvatar) fd.set("avatar", editAvatar)
     startEditTransition(async () => {
       const result = await updateTeamMemberAction(editId, fd)
@@ -532,6 +558,7 @@ function TeamTab({ team, ownProfileId }: { team: TeamMember[]; ownProfileId: str
     fd.set("phone", invitePhone)
     fd.set("role", inviteRole)
     fd.set("team", inviteTeam)
+    for (const r of inviteRollen) fd.append("rollen", r)
     if (inviteAvatar) fd.set("avatar", inviteAvatar)
     startInviteTransition(async () => {
       const result = await inviteTeamMemberAction(fd)
@@ -543,6 +570,7 @@ function TeamTab({ team, ownProfileId }: { team: TeamMember[]; ownProfileId: str
       setInviteKey((k) => k + 1)
       setInviteRole("agency_member")
       setInviteTeam("")
+      setInviteRollen([])
       router.refresh()
     })
   }
@@ -576,7 +604,7 @@ function TeamTab({ team, ownProfileId }: { team: TeamMember[]; ownProfileId: str
                   <input type="tel" className={inputClass} style={inputStyle} value={editPhone} onChange={(e) => setEditPhone(e.target.value)} placeholder="0221 123456" />
                 </div>
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs font-medium text-gray-600">Rolle</label>
+                  <label className="text-xs font-medium text-gray-600">Rechte</label>
                   <select
                     className={inputClass}
                     style={{ ...inputStyle, width: "auto" }}
@@ -603,6 +631,7 @@ function TeamTab({ team, ownProfileId }: { team: TeamMember[]; ownProfileId: str
                   </select>
                 </div>
               </div>
+              <RollenAuswahl value={editRollen} onChange={setEditRollen} />
               <div className="flex flex-wrap items-center gap-3">
                 <TeamAvatar member={m} size={40} />
                 <div className="flex min-w-[200px] flex-1 flex-col gap-1">
@@ -646,6 +675,11 @@ function TeamTab({ team, ownProfileId }: { team: TeamMember[]; ownProfileId: str
                     {teamLabel(m.team)}
                   </span>
                 )}
+                {(m.rollen ?? []).map((r) => (
+                  <span key={r} className="hidden items-center rounded-full px-2 py-0.5 text-xs font-medium sm:inline-flex" style={{ backgroundColor: "#7c3aed14", color: "#6d28d9" }}>
+                    {rolleLabel(r)}
+                  </span>
+                ))}
                 <button onClick={() => startEdit(m)} className="text-xs text-gray-500 hover:text-gray-800 hover:underline">
                   Bearbeiten
                 </button>
@@ -689,7 +723,7 @@ function TeamTab({ team, ownProfileId }: { team: TeamMember[]; ownProfileId: str
               <input type="tel" placeholder="0221 123456" className={inputClass} style={inputStyle} value={invitePhone} onChange={(e) => setInvitePhone(e.target.value)} />
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium text-gray-600">Rolle</label>
+              <label className="text-xs font-medium text-gray-600">Rechte</label>
               <select
                 className={inputClass}
                 style={inputStyle}
@@ -708,6 +742,9 @@ function TeamTab({ team, ownProfileId }: { team: TeamMember[]; ownProfileId: str
                   <option key={t.value} value={t.value}>{t.label}</option>
                 ))}
               </select>
+            </div>
+            <div className="sm:col-span-2">
+              <RollenAuswahl value={inviteRollen} onChange={setInviteRollen} />
             </div>
             <div className="flex flex-col gap-1 sm:col-span-2">
               <label className="text-xs font-medium text-gray-600">Foto (optional, JPG, PNG oder WebP, max. 5 MB)</label>

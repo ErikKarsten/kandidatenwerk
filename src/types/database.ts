@@ -765,6 +765,7 @@ export type Database = {
           agency_id: string | null
           client_id: string | null
           role: string
+          rollen: string[]
           team: string | null
           full_name: string | null
           created_at: string
@@ -778,6 +779,7 @@ export type Database = {
           agency_id?: string | null
           client_id?: string | null
           role: string
+          rollen?: string[]
           team?: string | null
           full_name?: string | null
           created_at?: string
@@ -791,6 +793,7 @@ export type Database = {
           agency_id?: string | null
           client_id?: string | null
           role?: string
+          rollen?: string[]
           team?: string | null
           full_name?: string | null
           created_at?: string

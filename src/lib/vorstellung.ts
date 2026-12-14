@@ -104,7 +104,7 @@ export async function vorstellungStarten(db: Db, userId: string, assignmentId: s
     .from("tasks")
     .insert({
       title: VORSTELLUNG_AUFGABE,
-      description: `${z.kandidat} wurde der Kanzlei „${z.kanzlei}“ zugeordnet. Bitte anrufen, die Kanzlei vorstellen und Lust auf die Stelle machen. Ergebnis in Kandidatenwerk eintragen (Matching → Anrufen oder auf der Kandidatenseite unter Zuordnung) – erst dann sieht die Kanzlei den Kandidaten.`,
+      description: `${z.kandidat} wurde der Kanzlei „${z.kanzlei}“ zugeordnet. Bitte anrufen, die Kanzlei vorstellen und Lust auf die Stelle machen. Ergebnis in Kandidatenwerk eintragen (Matching → Vor Vermittlung oder auf der Kandidatenseite unter Zuordnung) – erst dann sieht die Kanzlei den Kandidaten.`,
       assigned_to: zustaendig,
       created_by: userId,
       candidate_id: z.candidateId,

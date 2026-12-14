@@ -11,6 +11,7 @@
 //   bzw. gesprochen), "abgelehnt" (die Person hat selbst kein Interesse - ohne Absage-Mail),
 //   "nicht erreicht" (nur von "neu" aus). "2x nicht erreicht + Mail" setzt nur ein Mensch.
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { KOLLEGIN_AUFGABE_ENDE } from "@/lib/vorstellung-text"
 import type { Database } from "@/types/database"
 import { addCandidateNote, createTask, setCandidateStatus, setTaskStatus } from "@/lib/kern"
 import { geocodePlz } from "@/lib/geocode-plz"
@@ -644,7 +645,7 @@ export async function anrufErgebnis(db: Db, userId: string, anrufId: string, e: 
     const pruefer = (await pruefendePerson(db)) ?? userId
     const wunsch = text(e.rueckrufText) ?? (e.rueckrufUm ? datumDe(e.rueckrufUm) : null)
     const aufgabe = await createTask(kern, userId, {
-      title: `Bewerber anrufen – ${name || "Kandidat"} möchte mit einer Kollegin sprechen`,
+      title: `Bewerber anrufen – ${name || "Kandidat"} ${KOLLEGIN_AUFGABE_ENDE}`,
       description: [
         `${name} hat im KI-Anruf gesagt, dass sie/er das Vorgespräch lieber mit einem Menschen führen möchte.`,
         `Telefon: ${k?.phone ?? "–"}`,

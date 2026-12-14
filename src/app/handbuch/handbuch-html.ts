@@ -187,6 +187,9 @@ footer.end { color: var(--ink-faint); font-size: 14px; padding-top: 6px; }
         </tbody>
       </table></div>
       <p>Team zuweisen: <span class="path">Einstellungen → Team</span>.</p>
+      <h3>Rollen im Team</h3>
+      <p>Unter <span class="path">Einstellungen → Team → Bearbeiten</span> hakt ihr an, was jemand macht: <span class="ui">Vertrieb</span>, <span class="ui">Key Account Manager</span>, <span class="ui">Recruiter</span> oder <span class="ui">Backoffice</span>, auch mehreres. Die Rechte (Admin oder Mitarbeiter) ändern sich dadurch nicht.</p>
+      <p>Beim Kunden im Reiter <span class="ui">Projekt</span> stehen als Key Account Manager nur Personen mit dieser Rolle zur Auswahl. Ein schon eingetragener KAM bleibt wählbar, auch wenn er die Rolle nicht hat.</p>
       <h3>Anonymisierter Modus</h3>
       <p>Der Schalter unten in der Seitenleiste blendet Namen, Kontaktdaten und interne Angaben aus. Kandidaten erscheinen dann mit einer Kennung statt mit Namen, der Lebenslauf nur anonymisiert.</p>
       <div class="why"><b>Warum</b><p>So könnt ihr einer Kanzlei im Gespräch den Bildschirm zeigen, ohne fremde Bewerberdaten preiszugeben.</p></div>
@@ -236,6 +239,7 @@ footer.end { color: var(--ink-faint); font-size: 14px; padding-top: 6px; }
       </table></div>
       <h3>Beschreibung</h3>
       <p>Das ist eure Einschätzung und das Gesprächsergebnis. Schreibt hier auch die Stationen der letzten zehn Jahre hinein, möglichst mit Zeitraum, Position und Arbeitgeber, zum Beispiel <span class="path">05/2022 – aktuell · Steuerfachangestellter · Steuerkanzlei Maus, Merzenich</span>. Daraus entsteht der Werdegang im Lebenslauf.</p>
+      <p><span class="ui">Text formatieren</span> bringt den Text per KI in eine feste Form: Beschreibung in Stichpunkten, Werdegang der letzten 10 Jahre (eine Zeile pro Station) und bei Bedarf Sonstiges. Die KI nimmt nur, was im Feld steht, und erfindet nichts. Der neue Text steht erst nur im Feld: prüfen, dann <span class="ui">Speichern</span>. Mit <span class="ui">Rückgängig</span> kommt der alte Text zurück.</p>
       <h3>Verlauf und Notizen</h3>
       <p>Oben im Verlauf schreibt ihr eigene Notizen, mit Schnellbausteinen wie „Angerufen – nicht erreicht“. Mit <span class="path">@Name</span> erwähnt ihr Kollegen, mit <span class="path">#</span> verknüpft ihr eine offene Aufgabe des Kandidaten. Erwähnte und Zuständige der Aufgabe bekommen eine Mail mit Link.</p>
       <div class="why"><b>Warum</b><p>So stimmt ihr euch direkt am Kandidaten ab, und alles bleibt nachvollziehbar an einer Stelle.</p></div>
@@ -300,7 +304,7 @@ footer.end { color: var(--ink-faint); font-size: 14px; padding-top: 6px; }
       </ul>
       <h3>Erst anrufen, dann an die Kanzlei</h3>
       <p>Nach dem Zuordnen steht die Zuordnung auf <span class="ui">Vorstellung offen</span>. Die zuständige Person aus <span class="path">Einstellungen → E-Mail-Vorlagen → Kandidaten vorstellen</span> bekommt eine Aufgabe: den Kandidaten anrufen, ihm die Kanzlei vorstellen und Lust auf die Stelle machen. Solange sieht die Kanzlei ihn nicht und bekommt keine Mail. Intern seht ihr den Stand beim Kandidaten und beim Kunden.</p>
-      <p>Das Ergebnis tragt ihr unter <span class="path">Matching → Anrufen</span> oder am Kandidaten im Reiter <span class="ui">Zuordnung</span> ein:</p>
+      <p>Das Ergebnis tragt ihr unter <span class="path">Matching → Vor Vermittlung</span> oder am Kandidaten im Reiter <span class="ui">Zuordnung</span> ein:</p>
       <ul>
         <li><span class="ui">Hat Interesse – an Kanzlei geben</span>: Die Kanzlei sieht den Kandidaten. Die Automatisierung „Neuer Kandidat für die Kanzlei“ schickt die Mail an ihre Portal-Zugänge.</li>
         <li><span class="ui">Will nicht vermittelt werden</span>: Die Zuordnung bleibt intern mit dem Status „Wollte nicht vermittelt werden“ sichtbar. Die Kanzlei erfährt nichts.</li>
@@ -311,9 +315,15 @@ footer.end { color: var(--ink-faint); font-size: 14px; padding-top: 6px; }
 
     <section class="chap" id="matching">
       <h2>Matching</h2>
-      <p class="kicker">Eine Liste, damit kein passender Kandidat liegen bleibt.</p>
-      <p>Unter <span class="path">Matching</span> stehen alle vorqualifizierten Kandidaten, die zu einer Kanzlei-Kampagne passen, gruppiert nach Kampagne. Die Zahl im Menü zeigt, wie viele Vorschläge offen sind.</p>
-      <h3>Wann ein Kandidat auftaucht</h3>
+      <p class="kicker">Alles vor der Vermittlung an einem Ort, damit kein Kandidat liegen bleibt.</p>
+      <p>Das Matching hat vier Reiter:</p>
+      <ul>
+        <li><span class="ui">In Prüfung</span>: Kandidaten mit Status „In Prüfung“, meist nach einem Gespräch mit dem KI-Telefonisten. Daneben steht die Zusammenfassung des letzten KI-Anrufs. Den Status setzt ihr direkt in der Zeile. Der Eintrag „In Prüfung“ in der Seitenleiste und die tägliche Prüf-Mail führen hierher.</li>
+        <li><span class="ui">Ohne Zuordnung</span>: vorqualifizierte Kandidaten, die zu einer Kanzlei-Kampagne passen, gruppiert nach Kampagne. Die Zahl im Menü zeigt, wie viele Vorschläge offen sind.</li>
+        <li><span class="ui">Vor Vermittlung</span>: zugeordnet, aber noch nicht angerufen (siehe oben). Unter dem Kanzleinamen klappt ihr die <span class="ui">Kanzleivorstellung</span> auf: Kurzbeschreibung, Intro, Eckdaten und Benefits aus dem Kanzleiprofil – alles, was ihr im Anruf erzählen könnt.</li>
+        <li><span class="ui">Rückruf gewünscht</span>: Bewerber, die dem KI-Telefonisten gesagt haben, dass sie lieber mit einem Menschen sprechen. Mit Telefonnummer, Wunschzeit und dem Gespräch zum Aufklappen. Nach dem Anruf Status setzen und <span class="ui">Angerufen – erledigt</span> klicken; das hakt die Aufgabe ab.</li>
+      </ul>
+      <h3>Wann ein Kandidat unter „Ohne Zuordnung“ auftaucht</h3>
       <ul>
         <li>Er ist <span class="ui">vorqualifiziert</span> und hat dasselbe Berufsbild wie die Kampagne.</li>
         <li>Er wohnt im Umkreis der Kampagne. Es zählt der nächste Standort. Ohne PLZ kann Kandidatenwerk den Abstand nicht berechnen, dann taucht er nicht auf.</li>
@@ -323,9 +333,9 @@ footer.end { color: var(--ink-faint); font-size: 14px; padding-top: 6px; }
       </ul>
       <h3>Was ihr tun könnt</h3>
       <ul>
-        <li><span class="ui">Zuordnen</span> funktioniert wie in der Kampagne. Der Kandidat steht danach im Reiter <span class="ui">Anrufen</span>, bis das Ergebnis des Vorstellungsanrufs eingetragen ist. Erst dann bekommt die Kanzlei ihn.</li>
+        <li><span class="ui">Zuordnen</span> funktioniert wie in der Kampagne. Der Kandidat steht danach im Reiter <span class="ui">Vor Vermittlung</span>, bis das Ergebnis des Vorstellungsanrufs eingetragen ist. Erst dann bekommt die Kanzlei ihn.</li>
         <li><span class="ui">Nicht vorschlagen</span>, wahlweise mit Grund. Der Kandidat taucht bei dieser Kampagne nie wieder auf. Bei anderen Kampagnen bleibt er sichtbar. Im Verlauf steht ein Eintrag.</li>
-        <li>Im Reiter <span class="ui">Nicht vorgeschlagen</span> seht ihr, wer wann und warum aussortiert hat. Dort könnt ihr es rückgängig machen.</li>
+        <li>Direkt nach „Nicht vorschlagen“ könnt ihr es in der Zeile rückgängig machen.</li>
       </ul>
       <h3>Die Sammel-Mail</h3>
       <p>Montags und donnerstags um 8 Uhr bekommen die Empfänger aus <span class="path">Einstellungen → E-Mail-Vorlagen → Matching-Übersicht</span> eine Mail mit den neuen Vorschlägen, mit Link zur Übersicht. Gibt es nichts Neues, kommt keine Mail. „Neu“ heißt: stand noch in keiner Mail.</p>
@@ -442,6 +452,7 @@ footer.end { color: var(--ink-faint); font-size: 14px; padding-top: 6px; }
         <li>Die Kanzlei setzt den Status der Zuordnung selbst: In Kontakt, Vorstellungsgespräch, Eingestellt, Abgelehnt oder Bewerber hat abgesagt. Neu ist der Startwert.</li>
         <li>Notizen der Kanzlei seht ihr am Kandidaten unter „Notizen vom Kunden“.</li>
         <li><span class="ui">Lebenslauf</span>: die vollständige Fassung mit genau den Feldern, die die Kanzlei im Portal sieht, und dem Key Account Manager als Ansprechpartner.</li>
+        <li>Werben wir über die Kundenmarke (Haken im Reiter <span class="ui">Projekt</span>), sieht die Kanzlei unter der Beschreibung auch den ganzen <span class="ui">Verlauf</span> des Kandidaten. Einträge, in denen eine andere Kanzlei genannt ist, bleiben intern. Schreibt in den Verlauf dieser Kandidaten also nichts, was die Kanzlei nicht lesen soll.</li>
       </ul>
     </section>
 

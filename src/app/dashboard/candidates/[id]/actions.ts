@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache"
 import { generateWerdegang } from "@/lib/cv-werdegang"
+import { formatiereBeschreibung } from "@/lib/beschreibung-formatieren"
 import { createSupabaseServerClient } from "@/lib/supabase-server"
 import { getStaffContext, requireStaffUser } from "@/lib/auth-guards"
 import { geocodePlz } from "@/lib/geocode-plz"
@@ -506,6 +507,27 @@ export async function enrichCvWerdegangAction(candidateId: string): Promise<{ er
   } catch (err) {
     console.error("Werdegang per KI fehlgeschlagen:", err)
     return { error: friendlyAiError(err, "Werdegang konnte nicht erstellt werden.") }
+  }
+}
+
+// "Text formatieren" im Beschreibungsfeld (Paket 129): KI bringt den Text in die Form
+// Beschreibung + Werdegang der letzten 10 Jahre. Speichert nicht - der Text kommt ins Feld,
+// gespeichert wird nach dem Prüfen mit "Speichern".
+export async function formatDescriptionAction(candidateId: string, text: string): Promise<{ error: string } | { text: string }> {
+  const supabase = await createSupabaseServerClient()
+  const staffError = await requireStaffUser(supabase)
+  if (staffError) return staffError
+  if (!text.trim()) return { error: "Das Feld ist leer – es gibt nichts zu formatieren." }
+  const [{ data: candidate }, berufsbilder] = await Promise.all([
+    supabase.from("candidates").select("berufsbild").eq("id", candidateId).maybeSingle(),
+    loadBerufsbilder(),
+  ])
+  if (!candidate) return { error: "Kandidat nicht gefunden." }
+  try {
+    return { text: await formatiereBeschreibung(text, berufsbildLabel(candidate.berufsbild, berufsbilder) ?? null) }
+  } catch (err) {
+    console.error("Beschreibung formatieren fehlgeschlagen:", err)
+    return { error: friendlyAiError(err, "Text konnte nicht formatiert werden.") }
   }
 }
 

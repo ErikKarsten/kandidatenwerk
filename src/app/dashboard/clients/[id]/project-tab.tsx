@@ -13,6 +13,7 @@ import { ClientFilesTab, type ClientFileItem } from "./client-files-tab"
 import type { ProfileFieldConfig } from "@/lib/profile-field-config"
 import { fieldValue, resolveFields, type ResolvedField } from "@/lib/profile-fields"
 import { AutoTextarea } from "@/components/ui/auto-textarea"
+import { kamAuswahl } from "@/lib/teams"
 
 export interface ProjectMeta {
   project_phase: string
@@ -58,7 +59,7 @@ export function ProjectTab({
   fieldConfig: ProfileFieldConfig
   files: ClientFileItem[]
   campaigns: { id: string; title: string }[]
-  team: { id: string; full_name: string | null }[]
+  team: { id: string; full_name: string | null; rollen?: string[] }[]
 }) {
   const kanzleiFields = resolveFields("kanzlei", fieldConfig.settings)
   const stelleFields = resolveFields("stelle", fieldConfig.settings)
@@ -147,7 +148,9 @@ function OnboardingBanner({ clientId, profile, missing }: { clientId: string; pr
   )
 }
 
-function ProjectMetaCard({ clientId, meta, team }: { clientId: string; meta: ProjectMeta; team: { id: string; full_name: string | null }[] }) {
+function ProjectMetaCard({ clientId, meta, team }: { clientId: string; meta: ProjectMeta; team: { id: string; full_name: string | null; rollen?: string[] }[] }) {
+  // Paket 129: nur Personen mit der Rolle Key Account Manager (plus der aktuell eingetragene).
+  const kamTeam = kamAuswahl(team, meta.key_account_manager_id)
   const router = useRouter()
   const [v, setV] = useState(meta)
   const [error, setError] = useState<string | null>(null)
@@ -198,7 +201,7 @@ function ProjectMetaCard({ clientId, meta, team }: { clientId: string; meta: Pro
             onChange={(e) => (setV({ ...v, key_account_manager_id: e.target.value || null }), setSaved(false))}
           >
             <option value="">Nicht festgelegt</option>
-            {team.map((t) => (
+            {kamTeam.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.full_name ?? "Ohne Namen"}
               </option>
