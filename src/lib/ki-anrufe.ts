@@ -30,6 +30,10 @@ export const ABSTAND_MS = 20 * 3600_000
 export const SPERRE_MS = 20 * 60_000
 // Hat jemand aus dem Team den Kandidaten gerade bearbeitet (Notiz, Status), wartet der Bot einen Tag.
 export const RUHE_NACH_TEAM_MS = 24 * 3600_000
+// Dieselbe Telefonnummer höchstens alle 6 Std. anrufen, auch über Dubletten (mehrere Kandidaten mit
+// derselben Nummer) hinweg – sonst wirkt es wie Spam (Noah, 14.12.2026, Paket 128). Ausnahme:
+// ein vereinbarter Rückruf darf früher sein.
+export const NUMMER_ABSTAND_MS = 6 * 3600_000
 export const NOTIZ_PREFIX = "KI-Anruf"
 
 export const BOT_ERGEBNISSE = [
@@ -198,6 +202,18 @@ async function alteSperrenAufheben(db: Db): Promise<void> {
     .lt("geholt_am", new Date(Date.now() - SPERRE_MS).toISOString())
 }
 
+// Telefonnummern (+49…) aus KI-Anrufen; zurückgegebene ("freigegeben") zählen nicht, die klingelten nie.
+export function kuerzlichAngerufeneNummern(anrufe: { ergebnis: string | null; candidates: { phone: string | null } | { phone: string | null }[] | null }[]): Set<string> {
+  const nummern = new Set<string>()
+  for (const a of anrufe) {
+    if (a.ergebnis === "freigegeben") continue
+    const kandidat = Array.isArray(a.candidates) ? a.candidates[0] : a.candidates
+    const telefon = telefonE164(kandidat?.phone)
+    if (telefon) nummern.add(telefon)
+  }
+  return nummern
+}
+
 export async function warteschlange(db: Db, now = Date.now()): Promise<{ kandidat: KandidatZeile; f: Faelligkeit; telefon: string }[]> {
   const { data: kandidaten, error } = await db
     .from("candidates")
@@ -241,6 +257,14 @@ export async function warteschlange(db: Db, now = Date.now()): Promise<{ kandida
     zuletztVomTeam.add(v.candidate_id)
   }
 
+  // Nummern, die in den letzten 6 Std. angerufen wurden (egal bei welchem Kandidaten).
+  const { data: juengste, error: e3 } = await db
+    .from("ki_anrufe")
+    .select("ergebnis, candidates(phone)")
+    .gte("geholt_am", new Date(now - NUMMER_ABSTAND_MS).toISOString())
+  if (e3) throw new Error(e3.message)
+  const kuerzlichAngerufen = kuerzlichAngerufeneNummern((juengste ?? []) as { ergebnis: string | null; candidates: { phone: string | null } | { phone: string | null }[] | null }[])
+
   const proKandidat = new Map<string, AnrufZeile[]>()
   for (const z of zeilen) proKandidat.set(z.candidate_id, [...(proKandidat.get(z.candidate_id) ?? []), z])
 
@@ -249,7 +273,7 @@ export async function warteschlange(db: Db, now = Date.now()): Promise<{ kandida
     const telefon = telefonE164(k.phone)
     if (!telefon || zuletztVomTeam.has(k.id)) continue
     const f = faelligkeit(proKandidat.get(k.id) ?? [], now, Date.parse(k.created_at))
-    if (f) ergebnis.push({ kandidat: k, f, telefon })
+    if (f && (f.prio === 0 || !kuerzlichAngerufen.has(telefon))) ergebnis.push({ kandidat: k, f, telefon })
   }
   return ergebnis.sort((a, b) => a.f.prio - b.f.prio || a.f.sortierung - b.f.sortierung)
 }
