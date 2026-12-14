@@ -10,6 +10,8 @@ import { PROJECT_PHASES } from "@/lib/client-project"
 
 export type ClientsSortOption = "newest" | "oldest" | "name-asc" | "name-desc"
 export type ClientsStatusFilter = "alle" | "aktiv" | "inaktiv"
+// Paket 128: Kunden, bei denen wir über die Kundenmarke werben (Haken im Reiter Projekt).
+export type ClientsMarkeFilter = "alle" | "ja" | "nein"
 
 const SORT_OPTIONS: { value: ClientsSortOption; label: string }[] = [
   { value: "newest", label: "Neueste zuerst" },
@@ -43,6 +45,7 @@ interface ClientsListProps {
   sort: ClientsSortOption
   phaseFilter: string
   kamFilter: string
+  markeFilter: ClientsMarkeFilter
   team: { id: string; full_name: string | null }[]
 }
 
@@ -63,6 +66,7 @@ export function ClientsList({
   sort,
   phaseFilter,
   kamFilter,
+  markeFilter,
   team,
 }: ClientsListProps) {
   const router = useRouter()
@@ -184,6 +188,17 @@ export function ClientsList({
               {t.full_name ?? "Ohne Namen"}
             </option>
           ))}
+        </select>
+        <select
+          value={markeFilter}
+          onChange={(e) => updateParams({ marke: e.target.value === "alle" ? null : e.target.value, page: null })}
+          className="rounded-md border px-2.5 py-1.5 text-sm focus:outline-none"
+          style={markeFilter === "ja" ? { borderColor: "#6b7280", backgroundColor: "#f3f4f6", color: "#374151" } : { borderColor: "#dde3ea", color: "#374151" }}
+          aria-label="Werbung über Kundenmarke"
+        >
+          <option value="alle">Alle Kunden</option>
+          <option value="ja">Werben über Kundenmarke</option>
+          <option value="nein">Ohne Kundenmarke</option>
         </select>
         <select
           value={sort}

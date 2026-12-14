@@ -30,9 +30,17 @@ export interface ClientCardProps {
   leadPipeline?: { status: string; count: number }[]
   // Projekt-Infos (Paket 13): Phase, Key Account Manager, Kanzleiprofil final?
   project?: { phase: string; phaseLabel: string; phaseColor: string; kamName: string | null; profileFinalized: boolean }
+  // Werbung über die Kundenmarke (Paket 128): grau schraffiert hervorgehoben.
+  kundenmarke?: boolean
 }
 
-export function ClientCard({ name, active, tags, stats, pipeline, leadPipeline = [], project }: ClientCardProps) {
+// Graue Schraffur für Markenkunden - deutlich anders als die weißen Karten, Text bleibt lesbar.
+const MARKE_STYLE = {
+  borderColor: "#9ca3af",
+  backgroundImage: "repeating-linear-gradient(-45deg, #f3f4f6 0 10px, #e5e7eb 10px 20px)",
+}
+
+export function ClientCard({ name, active, tags, stats, pipeline, leadPipeline = [], project, kundenmarke = false }: ClientCardProps) {
   const total = pipeline.reduce((s, p) => s + p.count, 0)
   const leadSegmente = leadPipeline.map((seg) => {
     const opt = CANDIDATE_STATUS_OPTIONS.find((o) => o.value === seg.status)
@@ -48,7 +56,7 @@ export function ClientCard({ name, active, tags, stats, pipeline, leadPipeline =
   return (
     <div
       className="rounded-xl border bg-white flex flex-col overflow-hidden"
-      style={{ borderColor: "#dde3ea" }}
+      style={kundenmarke ? MARKE_STYLE : { borderColor: "#dde3ea" }}
     >
       <div className="flex flex-col gap-3 p-5 flex-1">
         <div className="flex items-center justify-between gap-2">
@@ -71,6 +79,15 @@ export function ClientCard({ name, active, tags, stats, pipeline, leadPipeline =
             </span>
           )}
         </div>
+
+        {kundenmarke && (
+          <span
+            className="self-start rounded-md border px-2 py-0.5 text-xs font-medium"
+            style={{ borderColor: "#9ca3af", backgroundColor: "#ffffff", color: "#374151" }}
+          >
+            Werbung über Kundenmarke
+          </span>
+        )}
 
         {project && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -121,7 +138,7 @@ function Pipeline({ titel, segmente }: { titel: string; segmente: { key: string;
           <div key={seg.key} title={`${seg.label}: ${seg.count}`} style={{ width: `${(seg.count / summe) * 100}%`, backgroundColor: seg.color }} />
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-white px-5 py-2.5">
         <span className="text-xs font-medium text-gray-700">{titel}:</span>
         {segmente.map((seg) => (
           <span key={seg.key} className="flex items-center gap-1 text-xs text-gray-500">

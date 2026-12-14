@@ -7,7 +7,7 @@ import { CANDIDATE_STATUS_OPTIONS } from "@/lib/candidate-status"
 import { PROJECT_PHASES } from "@/lib/client-project"
 import { type PipelineSegment } from "@/components/dashboard/client-card"
 import type { PageSize } from "@/components/ui/pagination-bar"
-import { ClientsList, type ClientListItem, type ClientsSortOption, type ClientsStatusFilter } from "./clients-list"
+import { ClientsList, type ClientListItem, type ClientsSortOption, type ClientsStatusFilter, type ClientsMarkeFilter } from "./clients-list"
 
 const ARCHIVED_STATUS = "Archiviert"
 
@@ -67,6 +67,7 @@ export default async function ClientsPage({
     pageSize?: string
     phase?: string
     kam?: string
+    marke?: string
   }>
 }) {
   const sp = await searchParams
@@ -80,12 +81,17 @@ export default async function ClientsPage({
     : DEFAULT_PAGE_SIZE
   const page = Math.max(1, Number(sp.page) || 1)
   const phaseFilter = PROJECT_PHASES.some((p) => p.value === sp.phase) ? sp.phase! : "alle"
+  // Werbung über die Kundenmarke (Paket 128): markieren und filtern.
+  const markeFilter: ClientsMarkeFilter = sp.marke === "ja" || sp.marke === "nein" ? sp.marke : "alle"
 
   const supabase = await createSupabaseServerClient()
-  const [{ data: { user } }, { data: teamRows }] = await Promise.all([
+  const [{ data: { user } }, { data: teamRows }, { data: markenRows }] = await Promise.all([
     supabase.auth.getUser(),
     supabase.from("profiles").select("id, full_name").in("role", ["agency_admin", "agency_member"]).order("full_name"),
+    supabase.from("clients").select("id").eq("campaign_via_client_brand", true),
   ])
+  const markenIds = (markenRows ?? []).map((r) => r.id)
+  const markenKunden = new Set(markenIds)
   const team = (teamRows ?? []).map((t) => ({ id: t.id, full_name: t.full_name }))
   // "me" = eigene Kunden; sonst eine Profil-ID aus dem Team.
   const kamFilter = sp.kam === "me" || team.some((t) => t.id === sp.kam) ? sp.kam! : "alle"
@@ -104,6 +110,9 @@ export default async function ClientsPage({
   if (search) query = query.ilike("name", `%${search}%`)
   if (phaseFilter !== "alle") query = query.eq("project_phase", phaseFilter)
   if (kamId) query = query.eq("key_account_manager_id", kamId)
+  // Ohne Markenkunden: Filter "ja" findet dann nichts (Dummy-ID statt leerer Liste).
+  if (markeFilter === "ja") query = query.in("id", markenIds.length > 0 ? markenIds : ["00000000-0000-0000-0000-000000000000"])
+  if (markeFilter === "nein" && markenIds.length > 0) query = query.not("id", "in", `(${markenIds.join(",")})`)
 
   const { column, ascending } = SORT_COLUMNS[sort]
   query = query.order(column, { ascending })
@@ -141,6 +150,7 @@ export default async function ClientsPage({
       logo_url: client.logo_url,
       created_at: client.created_at ?? "",
       tags: [],
+      kundenmarke: markenKunden.has(client.id ?? ""),
       stats: {
         kandidaten: leadStats.get(client.id ?? "")?.kandidaten ?? client.candidate_count ?? 0,
         kampagnen: client.campaign_count ?? 0,
@@ -167,7 +177,7 @@ export default async function ClientsPage({
   // "Noch keine Kunden angelegt" nur im echten Leerfall (keine Filter aktiv) zeigen -
   // eine Such-/Filterkombination ohne Treffer bekommt stattdessen die
   // "Keine Kunden entsprechen den aktuellen Filtern"-Meldung in ClientsList.
-  const trulyEmpty = totalCount === 0 && !search && statusFilter === "alle" && phaseFilter === "alle" && kamFilter === "alle" && !showArchived
+  const trulyEmpty = totalCount === 0 && !search && statusFilter === "alle" && phaseFilter === "alle" && kamFilter === "alle" && markeFilter === "alle" && !showArchived
 
   return (
     <div className="flex flex-col gap-8 p-4 sm:p-8" style={{ backgroundColor: "#f0f4f8", minHeight: "100%" }}>
@@ -226,6 +236,7 @@ export default async function ClientsPage({
           sort={sort}
           phaseFilter={phaseFilter}
           kamFilter={kamFilter}
+          markeFilter={markeFilter}
           team={team}
         />
       )}
