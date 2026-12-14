@@ -17,5 +17,7 @@ export async function GET(request: NextRequest) {
     rueckrufe: liste.filter((e) => e.f.prio === 0).length,
     neu: liste.filter((e) => e.f.prio === 1).length,
     wiederholungen: liste.filter((e) => e.f.prio === 2).length,
+    // Paket 130: alte Kandidaten mit offener Aufgabe „Jobwechsel relevant?“
+    alteKandidaten: liste.filter((e) => e.f.prio === 3).length,
   })
 }

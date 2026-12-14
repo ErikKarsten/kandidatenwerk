@@ -98,6 +98,7 @@ export default async function BewerbertelefoniePage({ searchParams }: { searchPa
             {queue ? (
               <>
                 Jetzt in der Warteschlange: <span className="font-medium text-gray-700">{queue.length}</span>
+                {queue.some((e) => e.art === "reaktivierung") && ` (davon ${queue.filter((e) => e.art === "reaktivierung").length} alte Kandidaten zum Nachfassen)`}
                 {!inAnrufzeit() && ` (außerhalb der Anrufzeit ${ANRUFZEIT_TEXT})`}
               </>
             ) : null}

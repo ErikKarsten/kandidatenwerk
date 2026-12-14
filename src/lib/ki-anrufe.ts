@@ -12,10 +12,11 @@
 //   "nicht erreicht" (nur von "neu" aus). "2x nicht erreicht + Mail" setzt nur ein Mensch.
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@/types/database"
-import { addCandidateNote, createTask, setCandidateStatus } from "@/lib/kern"
+import { addCandidateNote, createTask, setCandidateStatus, setTaskStatus } from "@/lib/kern"
 import { geocodePlz } from "@/lib/geocode-plz"
 import { fetchBerufsbilder } from "@/lib/berufsbild-db"
 import { SAMPLE_TAG } from "@/lib/candidate-tags"
+import { RECALL_STATUS } from "@/lib/candidate-status"
 
 type KernDb = SupabaseClient<Database>
 // ki_anrufe und agency_settings.ki_pruefer_id sind neuer als src/types/database.ts.
@@ -35,6 +36,13 @@ export const RUHE_NACH_TEAM_MS = 24 * 3600_000
 // ein vereinbarter Rückruf darf früher sein.
 export const NUMMER_ABSTAND_MS = 6 * 3600_000
 export const NOTIZ_PREFIX = "KI-Anruf"
+// Paket 130 (Noah, 14.12.2026): alte Kandidaten mit offener Aufgabe „Kontaktieren, ob Jobwechsel
+// relevant ist“ ruft der Bot mit eigenem Einstieg an (Nachfassen), nach den neuen Bewerbern.
+// Nach dem Gespräch ist die Aufgabe erledigt; „nicht mehr relevant“ → „Derzeit nicht auf Suche“.
+export const REAKTIVIERUNG_AUFGABE = "%jobwechsel%relevant%"
+// Bei diesen Status ruft der Bot trotz offener Aufgabe nicht an (das Team ist dran bzw. abgeschlossen).
+const REAKTIVIERUNG_NICHT = new Set<string>(["abgelehnt", "in_kontakt", RECALL_STATUS])
+export type AnrufArt = "bewerbung" | "reaktivierung"
 
 export const BOT_ERGEBNISSE = [
   "profil_aufgenommen",
@@ -59,8 +67,10 @@ const NICHT_ERREICHT = new Set<string>(["nicht_erreicht", "voicemail", "fehler"]
 export const SELBST_ABGESAGT = new Set<string>(["kein_interesse", "do_not_call"])
 
 // Status nach einem Anruf (null: unverändert).
-export function statusNachAnruf(ergebnis: BotErgebnis, statusVorher: string | null | undefined): string | null {
+export function statusNachAnruf(ergebnis: BotErgebnis, statusVorher: string | null | undefined, art: AnrufArt = "bewerbung"): string | null {
   if (SELBST_ABGESAGT.has(ergebnis)) return "abgelehnt"
+  // Alter Kandidat, Wechsel nicht mehr relevant: in 6 Monaten erneut anrufen (Paket 85).
+  if (art === "reaktivierung" && ergebnis === "nicht_auf_suche") return RECALL_STATUS
   if (GESPROCHEN.has(ergebnis)) return "in_pruefung"
   if (ergebnis === "mitarbeiter_gewuenscht") return "in_kontakt"
   // Nicht erreicht: nur "neu" wird zu "nicht erreicht"; technische Fehler ändern nichts.
@@ -112,11 +122,12 @@ export interface AnrufZeile {
   beendet_am: string | null
   ergebnis: string | null
   rueckruf_um: string | null
+  art?: string | null
 }
 
 export interface Faelligkeit {
-  // 0 = vereinbarter Rückruf, 1 = noch nie angerufen, 2 = neuer Versuch
-  prio: 0 | 1 | 2
+  // 0 = vereinbarter Rückruf, 1 = noch nie angerufen, 2 = neuer Versuch, 3 = alter Kandidat (Nachfassen)
+  prio: 0 | 1 | 2 | 3
   versuch: number
   // Sortierung innerhalb der Stufe (ms): früher = zuerst
   sortierung: number
@@ -162,6 +173,10 @@ export function telefonE164(roh: string | null | undefined): string | null {
 export interface KiAuftrag {
   anrufId: string
   versuch: number
+  // Paket 130: "reaktivierung" = alter Kandidat, eigener Einstieg im Skript
+  art: AnrufArt
+  // Wann die Person sich beworben hat (ISO)
+  beworbenAm: string
   kandidat: {
     id: string
     vorname: string
@@ -214,16 +229,46 @@ export function kuerzlichAngerufeneNummern(anrufe: { ergebnis: string | null; ca
   return nummern
 }
 
-export async function warteschlange(db: Db, now = Date.now()): Promise<{ kandidat: KandidatZeile; f: Faelligkeit; telefon: string }[]> {
-  const { data: kandidaten, error } = await db
-    .from("candidates")
-    .select("id, first_name, last_name, phone, status, source, created_at, custom_fields, berufsbild, plz, description, campaigns(title)")
-    .in("status", [...KI_ANRUF_STATUS])
-    .eq("is_demo", false)
-    .not("phone", "is", null)
-    .not("tags", "cs", `{${SAMPLE_TAG}}`)
+export interface WarteEintrag {
+  kandidat: KandidatZeile
+  f: Faelligkeit
+  telefon: string
+  art: AnrufArt
+  aufgabeId: string | null
+}
+
+const KANDIDAT_SPALTEN = "id, first_name, last_name, phone, status, source, created_at, custom_fields, berufsbild, plz, description, campaigns(title)"
+
+export async function warteschlange(db: Db, now = Date.now()): Promise<WarteEintrag[]> {
+  const [{ data: kandidaten, error }, { data: aufgaben, error: eA }] = await Promise.all([
+    db
+      .from("candidates")
+      .select(KANDIDAT_SPALTEN)
+      .in("status", [...KI_ANRUF_STATUS])
+      .eq("is_demo", false)
+      .not("phone", "is", null)
+      .not("tags", "cs", `{${SAMPLE_TAG}}`),
+    // Alte Kandidaten (Paket 130): offene Aufgabe „Kontaktieren, ob Jobwechsel relevant ist“.
+    db.from("tasks").select("id, candidate_id").neq("status", "erledigt").ilike("title", REAKTIVIERUNG_AUFGABE).not("candidate_id", "is", null).order("created_at"),
+  ])
   if (error) throw new Error(error.message)
+  if (eA) throw new Error(eA.message)
+  const aufgabeJeKandidat = new Map<string, string>()
+  for (const a of (aufgaben ?? []) as { id: string; candidate_id: string }[]) if (!aufgabeJeKandidat.has(a.candidate_id)) aufgabeJeKandidat.set(a.candidate_id, a.id)
   const liste = ((kandidaten ?? []) as unknown as KandidatZeile[]).filter((k) => k.source !== "active_sourcing")
+  const schonDa = new Set(liste.map((k) => k.id))
+  const fehlend = [...aufgabeJeKandidat.keys()].filter((id) => !schonDa.has(id))
+  for (let i = 0; i < fehlend.length; i += 200) {
+    const { data, error: eK } = await db
+      .from("candidates")
+      .select(KANDIDAT_SPALTEN)
+      .in("id", fehlend.slice(i, i + 200))
+      .eq("is_demo", false)
+      .not("phone", "is", null)
+      .not("tags", "cs", `{${SAMPLE_TAG}}`)
+    if (eK) throw new Error(eK.message)
+    liste.push(...((data ?? []) as unknown as KandidatZeile[]))
+  }
   if (liste.length === 0) return []
   const ids = liste.map((k) => k.id)
 
@@ -233,7 +278,7 @@ export async function warteschlange(db: Db, now = Date.now()): Promise<{ kandida
   for (let i = 0; i < ids.length; i += 200) {
     const teil = ids.slice(i, i + 200)
     const [{ data: anrufe, error: e1 }, { data: verlauf, error: e2 }] = await Promise.all([
-      db.from("ki_anrufe").select("candidate_id, geholt_am, beendet_am, ergebnis, rueckruf_um").in("candidate_id", teil),
+      db.from("ki_anrufe").select("candidate_id, geholt_am, beendet_am, ergebnis, rueckruf_um, art").in("candidate_id", teil),
       db
         .from("candidate_history")
         .select("candidate_id, content, created_at")
@@ -268,14 +313,43 @@ export async function warteschlange(db: Db, now = Date.now()): Promise<{ kandida
   const proKandidat = new Map<string, AnrufZeile[]>()
   for (const z of zeilen) proKandidat.set(z.candidate_id, [...(proKandidat.get(z.candidate_id) ?? []), z])
 
-  const ergebnis: { kandidat: KandidatZeile; f: Faelligkeit; telefon: string }[] = []
+  const ergebnis: WarteEintrag[] = []
   for (const k of liste) {
     const telefon = telefonE164(k.phone)
     if (!telefon || zuletztVomTeam.has(k.id)) continue
-    const f = faelligkeit(proKandidat.get(k.id) ?? [], now, Date.parse(k.created_at))
-    if (f && (f.prio === 0 || !kuerzlichAngerufen.has(telefon))) ergebnis.push({ kandidat: k, f, telefon })
+    const aufgabeId = aufgabeJeKandidat.get(k.id) ?? null
+    const e = eintragFuer(proKandidat.get(k.id) ?? [], now, Date.parse(k.created_at), k.status, aufgabeId)
+    if (e && (e.f.prio === 0 || !kuerzlichAngerufen.has(telefon))) ergebnis.push({ kandidat: k, telefon, ...e })
   }
   return ergebnis.sort((a, b) => a.f.prio - b.f.prio || a.f.sortierung - b.f.sortierung)
+}
+
+// Ob und wie ein Kandidat angerufen wird. Mit offener Jobwechsel-Aufgabe: als alter Kandidat
+// (Nachfassen) - dann zählen nur die Nachfass-Anrufe, ein laufender Anruf sperrt aber immer.
+export function eintragFuer(zeilen: AnrufZeile[], now: number, erstelltAm: number, status: string, aufgabeId: string | null): { f: Faelligkeit; art: AnrufArt; aufgabeId: string | null } | null {
+  if (!aufgabeId) {
+    const f = faelligkeit(zeilen, now, erstelltAm)
+    return f ? { f, art: "bewerbung", aufgabeId: null } : null
+  }
+  if (REAKTIVIERUNG_NICHT.has(status)) return null
+  if (zeilen.some((z) => z.ergebnis !== "freigegeben" && !z.beendet_am && now - Date.parse(z.geholt_am) < SPERRE_MS)) return null
+  const f = faelligkeit(zeilen.filter((z) => z.art === "reaktivierung"), now, erstelltAm)
+  if (!f) return null
+  return { f: { ...f, prio: f.prio === 0 ? 0 : 3 }, art: "reaktivierung", aufgabeId }
+}
+
+// Alter Kandidat: Berufsbild als Klartext (für „Sie hatten sich als … beworben“) und was damals in
+// den Zusatzfeldern stand, damit der Bot nur nachfragt, was sich geändert hat.
+async function alteAngaben(db: Db, k: KandidatZeile): Promise<{ berufsbild: string | null; angaben: string | null }> {
+  const [berufsbilder, { data: defs }] = await Promise.all([fetchBerufsbilder(db as unknown as KernDb), db.from("custom_field_definitions").select("key, label")])
+  const label = new Map(((defs ?? []) as { key: string; label: string }[]).map((d) => [d.key, d.label]))
+  const zeilen = Object.entries(k.custom_fields ?? {})
+    .filter(([key, v]) => key !== "weitere_antworten" && text(v))
+    .map(([key, v]) => `${label.get(key) ?? key}: ${text(v)}`)
+  return {
+    berufsbild: berufsbilder.find((b) => b.value === k.berufsbild)?.label ?? null,
+    angaben: zeilen.length ? `Damals angegeben – ${zeilen.join("; ")}` : null,
+  }
 }
 
 // Nächsten Kandidaten holen und für 20 Minuten sperren. null: gerade nichts anzurufen.
@@ -350,29 +424,32 @@ export async function naechsterAnruf(db: Db, userId: string, now = new Date()): 
   }
   await alteSperrenAufheben(db)
   const liste = await warteschlange(db, now.getTime())
-  for (const { kandidat: k, f, telefon } of liste.slice(0, 5)) {
+  for (const { kandidat: k, f, telefon, art, aufgabeId } of liste.slice(0, 5)) {
     // Der eindeutige Index (offener Anruf je Kandidat) verhindert doppeltes Holen.
     const { data: anruf, error } = await db
       .from("ki_anrufe")
-      .insert({ candidate_id: k.id, versuch: f.versuch, status_vorher: k.status, geholt_von: userId })
+      .insert({ candidate_id: k.id, versuch: f.versuch, status_vorher: k.status, geholt_von: userId, art, aufgabe_id: aufgabeId })
       .select("id")
       .single()
     if (error || !anruf) continue
     const felder = k.custom_fields ?? {}
+    const alt = art === "reaktivierung" ? await alteAngaben(db, k) : null
     return {
       auftrag: {
         anrufId: anruf.id as string,
         versuch: f.versuch,
+        art,
+        beworbenAm: k.created_at,
         kandidat: {
           id: k.id,
           vorname: k.first_name?.trim() ?? "",
           nachname: k.last_name?.trim() ?? "",
           telefon,
           ausbildung: text(felder.ausbildung) ?? k.berufsbild,
-          stelle: k.campaigns?.title ?? null,
+          stelle: k.campaigns?.title ?? alt?.berufsbild ?? null,
           plz: text(felder.wohnort_plz) ?? k.plz,
           erreichbarkeit: text(felder.erreichbarkeit),
-          notizen: [text(k.description), text(felder.weitere_antworten)].filter(Boolean).join("\n").slice(0, 800) || null,
+          notizen: [text(k.description), text(felder.weitere_antworten), alt?.angaben].filter(Boolean).join("\n").slice(0, 1500) || null,
           quelle: k.source,
         },
       },
@@ -512,9 +589,11 @@ async function profilSchreiben(db: Db, kandidatId: string, profil: NonNullable<E
 
 // Ergebnis eines Anrufs verarbeiten. userId: Person hinter dem API-Schlüssel des Bots.
 export async function anrufErgebnis(db: Db, userId: string, anrufId: string, e: ErgebnisEingabe): Promise<{ error: string } | { status: string | null }> {
-  const { data: anruf } = await db.from("ki_anrufe").select("id, candidate_id, versuch, beendet_am").eq("id", anrufId).maybeSingle()
+  const { data: anruf } = await db.from("ki_anrufe").select("id, candidate_id, versuch, beendet_am, art, aufgabe_id").eq("id", anrufId).maybeSingle()
   if (!anruf) return { error: "Anruf nicht gefunden." }
   if (anruf.beendet_am) return { error: "Ergebnis wurde schon gemeldet." }
+  const art: AnrufArt = anruf.art === "reaktivierung" ? "reaktivierung" : "bewerbung"
+  const prefix = art === "reaktivierung" ? `${NOTIZ_PREFIX} Nachfassen` : NOTIZ_PREFIX
   const kandidatId = anruf.candidate_id as string
   const now = new Date()
   // Gesprochen, aber "sonstiges" ohne Gesprächsdauer: wie nicht erreicht behandeln.
@@ -542,7 +621,7 @@ export async function anrufErgebnis(db: Db, userId: string, anrufId: string, e: 
   const name = `${k?.first_name ?? ""} ${k?.last_name ?? ""}`.trim()
   const zusammenfassung = text(e.zusammenfassung) ?? text(e.grund) ?? ""
   let neuerStatus: string | null = null
-  const zeilen = [`${NOTIZ_PREFIX} (Versuch ${anruf.versuch}): ${ERGEBNIS_LABEL[ergebnis]}${e.dauerSekunden ? `, ${Math.round(e.dauerSekunden / 60) || 1} Min.` : ""}`]
+  const zeilen = [`${prefix} (Versuch ${anruf.versuch}): ${ERGEBNIS_LABEL[ergebnis]}${e.dauerSekunden ? `, ${Math.round(e.dauerSekunden / 60) || 1} Min.` : ""}`]
   // Nur wenn sie mehr sagt als das Ergebnis selbst (etwa "Mailbox").
   if (zusammenfassung && zusammenfassung.toLowerCase().replace(/[.!]$/, "") !== ERGEBNIS_LABEL[ergebnis].toLowerCase()) zeilen.push(zusammenfassung)
 
@@ -553,8 +632,10 @@ export async function anrufErgebnis(db: Db, userId: string, anrufId: string, e: 
     }
   }
 
-  neuerStatus = statusNachAnruf(ergebnis, k?.status)
-  if (neuerStatus === "abgelehnt") {
+  neuerStatus = statusNachAnruf(ergebnis, k?.status, art)
+  if (neuerStatus === RECALL_STATUS) {
+    zeilen.push("Wechsel derzeit nicht relevant – Status „Derzeit nicht auf Suche“, Wiedervorlage in 6 Monaten.")
+  } else if (neuerStatus === "abgelehnt") {
     const n = k?.status === "abgelehnt" ? 0 : await absageMailUeberspringen(db, kandidatId)
     zeilen.push(`Status „Abgelehnt“ – die Person hat selbst kein Interesse${n ? " (ohne Absage-Mail)" : ""}.`)
   } else if (GESPROCHEN.has(ergebnis)) {
@@ -580,10 +661,17 @@ export async function anrufErgebnis(db: Db, userId: string, anrufId: string, e: 
     zeilen.push(`Der Bot ruft am ${datumDe(rueckrufUm!.toISOString())} wieder an${text(e.rueckrufText) ? ` (gewünscht: ${text(e.rueckrufText)})` : ""}.`)
   } else {
     // Nicht erreicht: nach dem letzten Versuch Schluss (Status siehe statusNachAnruf).
-    const { data: alle } = await db.from("ki_anrufe").select("ergebnis").eq("candidate_id", kandidatId)
-    const ohneErfolg = (alle ?? []).filter((z) => NICHT_ERREICHT.has((z.ergebnis as string) ?? "fehler")).length
-    zeilen[0] = `${NOTIZ_PREFIX} (Versuch ${ohneErfolg}/${MAX_NICHT_ERREICHT}): ${ERGEBNIS_LABEL[ergebnis]}`
-    if (ohneErfolg >= MAX_NICHT_ERREICHT) zeilen.push(`${MAX_NICHT_ERREICHT} Versuche ohne Erfolg – der Bot ruft nicht mehr an.`)
+    const { data: alle } = await db.from("ki_anrufe").select("ergebnis, art").eq("candidate_id", kandidatId)
+    const ohneErfolg = ((alle ?? []) as { ergebnis: string | null; art: string | null }[]).filter((z) => (z.art ?? "bewerbung") === art && NICHT_ERREICHT.has(z.ergebnis ?? "fehler")).length
+    zeilen[0] = `${prefix} (Versuch ${ohneErfolg}/${MAX_NICHT_ERREICHT}): ${ERGEBNIS_LABEL[ergebnis]}`
+    if (ohneErfolg >= MAX_NICHT_ERREICHT) zeilen.push(`${MAX_NICHT_ERREICHT} Versuche ohne Erfolg – der Bot ruft nicht mehr an.${art === "reaktivierung" ? " Die Aufgabe bleibt offen." : ""}`)
+  }
+
+  // Alter Kandidat: Mit der Person gesprochen → Aufgabe „Jobwechsel relevant?“ erledigt.
+  if (art === "reaktivierung" && anruf.aufgabe_id && ENDGUELTIG.has(ergebnis)) {
+    const r = await setTaskStatus(kern, userId, anruf.aufgabe_id as string, "erledigt")
+    if (r && "error" in r) console.error("[ki-anrufe] Aufgabe erledigen fehlgeschlagen:", r.error)
+    else zeilen.push("Aufgabe „Kontaktieren, ob Jobwechsel relevant ist“ erledigt.")
   }
 
   await addCandidateNote(kern, userId, kandidatId, zeilen.join("\n"))
