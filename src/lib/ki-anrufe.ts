@@ -2,7 +2,7 @@
 // "ki voice agent") holt sich über /api/ki-anrufe den nächsten Kandidaten, führt das
 // Vorgespräch und meldet das Ergebnis zurück. Hier liegt die Logik:
 // - Warteschlange: Status neu, nicht erreicht oder 2x nicht erreicht + Mail, mit Telefonnummer.
-//   Höchstens 3 Versuche ohne Erfolg, mindestens ein Tag Abstand, vereinbarte Rückrufe zuerst.
+//   Höchstens 3 Versuche ohne Erfolg, ein Tag Abstand (vormittags nicht erreicht: ab 16 Uhr nochmal), Rückrufe zuerst.
 // - Ergebnis: Hat der Bot mit der Person gesprochen, landet sie auf "in Prüfung" (nicht
 //   automatisch vorqualifiziert) - das Profil prüft jemand aus dem Team (agency_settings.ki_pruefer_id).
 // - Möchte die Person lieber mit einem Menschen sprechen: Aufgabe mit Mail an die prüfende
@@ -36,6 +36,10 @@ export const RUHE_NACH_TEAM_MS = 24 * 3600_000
 // derselben Nummer) hinweg – sonst wirkt es wie Spam (Noah, 14.12.2026, Paket 128). Ausnahme:
 // ein vereinbarter Rückruf darf früher sein.
 export const NUMMER_ABSTAND_MS = 6 * 3600_000
+// Paket 133 (Noah, 14.12.2026): Vormittags (vor 12 Uhr) nicht erreicht -> am selben Tag ab 16 Uhr
+// noch einmal versuchen statt erst am Folgetag. Der 6-Std.-Abstand pro Nummer gilt weiter.
+export const VORMITTAG_BIS_STUNDE = 12
+export const NACHMITTAG_AB_STUNDE = 16
 export const NOTIZ_PREFIX = "KI-Anruf"
 // Paket 130 (Noah, 14.12.2026): alte Kandidaten mit offener Aufgabe „Kontaktieren, ob Jobwechsel
 // relevant ist“ ruft der Bot mit eigenem Einstieg an (Nachfassen), nach den neuen Bewerbern.
@@ -152,8 +156,16 @@ export function faelligkeit(zeilen: AnrufZeile[], now: number, erstelltAm: numbe
   const ohneErfolg = echte.filter((z) => NICHT_ERREICHT.has(z.ergebnis ?? "fehler")).length
   if (ohneErfolg >= MAX_NICHT_ERREICHT) return null
   const zuletzt = Date.parse(letzte.geholt_am)
-  if (now - zuletzt < ABSTAND_MS) return null
+  if (now < naechsterVersuchAb(zuletzt)) return null
   return { prio: 2, versuch, sortierung: zuletzt }
+}
+
+// Ab wann nach einem erfolglosen Versuch der nächste dran ist: vormittags angerufen -> am selben Tag
+// ab 16 Uhr (deutsche Zeit), sonst ein Tag Abstand.
+export function naechsterVersuchAb(zuletzt: number): number {
+  const tag = berlinTagesbeginn(new Date(zuletzt)).getTime()
+  if (zuletzt < tag + VORMITTAG_BIS_STUNDE * 3600_000) return Math.min(tag + NACHMITTAG_AB_STUNDE * 3600_000, zuletzt + ABSTAND_MS)
+  return zuletzt + ABSTAND_MS
 }
 
 // Anrufzeit: siehe ki-anrufzeit.ts (Mo–Fr 9–19 Uhr, Sa–So 10–15 Uhr).
