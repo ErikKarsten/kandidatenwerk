@@ -6,6 +6,7 @@ import { useEffect, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { Pause, Play } from "lucide-react"
 import { kiTelefonieSteuern } from "./actions"
+import { ANRUFZEIT_TEXT } from "@/lib/ki-anrufzeit"
 
 export interface SteuerungProps {
   aktiv: boolean
@@ -59,7 +60,7 @@ export function BotSteuerung(p: SteuerungProps) {
           {p.imGespraech ? <>Gerade im Gespräch mit <span className="font-medium">{p.imGespraech}</span>. </> : null}
           Heute {p.heute} {p.heute === 1 ? "Anruf" : "Anrufe"}
           {p.tageslimit ? ` von höchstens ${p.tageslimit}` : ""}.
-          {p.aktiv && !p.anrufzeit && " Außerhalb der Anrufzeit – der Bot ruft Mo–Fr 9–19 Uhr an."}
+          {p.aktiv && !p.anrufzeit && ` Außerhalb der Anrufzeit – der Bot ruft ${ANRUFZEIT_TEXT} an.`}
         </p>
         <p className="text-xs" style={{ color: p.botOnline ? "#16a34a" : "#b45309" }}>
           {p.botOnline

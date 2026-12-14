@@ -41,10 +41,14 @@ describe("KI-Anrufe: Warteschlange (Paket 118)", () => {
     expect(faelligkeit([zeile(3, "rueckruf", { rueckruf_um: new Date(NOW + 3600_000).toISOString() })], NOW, 0)).toBeNull()
   })
 
-  it("ruft nur werktags von 9 bis 19 Uhr an", () => {
+  it("ruft werktags 9–19 Uhr und am Wochenende 10–15 Uhr an", () => {
     expect(inAnrufzeit(new Date("2026-12-02T09:30:00Z"))).toBe(true) // Mi 10:30
+    expect(inAnrufzeit(new Date("2026-12-02T07:30:00Z"))).toBe(false) // Mi 8:30
     expect(inAnrufzeit(new Date("2026-12-02T18:30:00Z"))).toBe(false) // Mi 19:30
-    expect(inAnrufzeit(new Date("2026-12-05T10:00:00Z"))).toBe(false) // Sa
+    expect(inAnrufzeit(new Date("2026-12-05T08:30:00Z"))).toBe(false) // Sa 9:30
+    expect(inAnrufzeit(new Date("2026-12-05T09:00:00Z"))).toBe(true) // Sa 10:00
+    expect(inAnrufzeit(new Date("2026-12-06T13:59:00Z"))).toBe(true) // So 14:59
+    expect(inAnrufzeit(new Date("2026-12-06T14:00:00Z"))).toBe(false) // So 15:00
   })
 
   it("bringt deutsche Telefonnummern ins Format +49", () => {
