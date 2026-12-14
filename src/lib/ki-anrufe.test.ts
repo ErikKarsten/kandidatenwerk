@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { ABSTAND_MS, berlinTagesbeginn, botOnline, eintragFuer, faelligkeit, inAnrufzeit, kuerzlichAngerufeneNummern, pruefeEingabe, SPERRE_MS, statusNachAnruf, telefonE164, type AnrufZeile } from "./ki-anrufe"
+import { ABSTAND_MS, berlinTagesbeginn, naechsterVersuchAb, botOnline, eintragFuer, faelligkeit, inAnrufzeit, kuerzlichAngerufeneNummern, pruefeEingabe, SPERRE_MS, statusNachAnruf, telefonE164, type AnrufZeile } from "./ki-anrufe"
 import { buildTagesberichtHtml, sendKiTagesbericht, type TagesberichtZeile } from "./cron/ki-tagesbericht"
 import { buildPruefungHtml } from "./cron/ki-pruefung"
 
@@ -22,6 +22,20 @@ describe("KI-Anrufe: Warteschlange (Paket 118)", () => {
     expect(faelligkeit([zeile(2, "voicemail")], NOW, 0)).toBeNull()
     expect(faelligkeit([zeile(ABSTAND_MS / 3600_000 + 1, "voicemail")], NOW, 0)).toMatchObject({ prio: 2, versuch: 2 })
     expect(faelligkeit([zeile(100, "voicemail"), zeile(60, "nicht_erreicht"), zeile(30, "fehler")], NOW, 0)).toBeNull()
+  })
+
+  it("versucht es nach einem Vormittagsanruf am selben Tag ab 16 Uhr noch einmal (Paket 133)", () => {
+    // 14.12.2026, Winterzeit: 09:30 Uhr deutsche Zeit = 08:30Z, 16 Uhr = 15:00Z
+    const morgens = Date.parse("2026-12-14T08:30:00Z")
+    expect(naechsterVersuchAb(morgens)).toBe(Date.parse("2026-12-14T15:00:00Z"))
+    const z = (ergebnis: string): AnrufZeile => ({ candidate_id: "k1", geholt_am: new Date(morgens).toISOString(), beendet_am: new Date(morgens + 60_000).toISOString(), ergebnis, rueckruf_um: null })
+    expect(faelligkeit([z("voicemail")], Date.parse("2026-12-14T14:59:00Z"), 0)).toBeNull()
+    expect(faelligkeit([z("voicemail")], Date.parse("2026-12-14T15:00:00Z"), 0)).toMatchObject({ prio: 2, versuch: 2 })
+    // Sommerzeit: 11:59 Uhr = 09:59Z, 16 Uhr = 14:00Z
+    expect(naechsterVersuchAb(Date.parse("2026-07-01T09:59:00Z"))).toBe(Date.parse("2026-07-01T14:00:00Z"))
+    // Ab 12 Uhr angerufen: wie bisher ein Tag Abstand
+    const mittags = Date.parse("2026-12-14T11:00:00Z")
+    expect(naechsterVersuchAb(mittags)).toBe(mittags + ABSTAND_MS)
   })
 
   it("zählt freigegebene Anrufe nicht und sperrt laufende", () => {
