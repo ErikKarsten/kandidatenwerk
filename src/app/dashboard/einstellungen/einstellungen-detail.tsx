@@ -36,6 +36,7 @@ import { ProfileFieldsEditor, SnippetsEditor } from "./profile-fields-tab"
 import { BerufsbilderEditor } from "./berufsbilder-tab"
 import type { ProfileFieldConfig } from "@/lib/profile-field-config"
 import { AgencyLogoCard, ConfirmationSettings } from "./agency-settings-ui"
+import { VorstellungSettings } from "./vorstellung-settings"
 import type { AgencySettings } from "./agency-settings-actions"
 
 const MIN_PASSWORD_LENGTH = 8
@@ -130,6 +131,12 @@ export function EinstellungenDetail({ ownProfile, agencyName, team, agencyId, au
                 <div className="max-w-lg">
                   <AutomatisierungTab agencyId={agencyId} team={team} initialRecipientIds={leadNotificationRecipientIds} />
                 </div>
+              </Section>
+              <Section
+                title="Kandidaten vorstellen (Anruf vor der Weitergabe an die Kanzlei)"
+                meta={team.find((m) => m.id === agencySettings.vorstellungZustaendigId)?.full_name ?? "wer zuordnet"}
+              >
+                <VorstellungSettings team={team} initialId={agencySettings.vorstellungZustaendigId} isAdmin={isAdmin} />
               </Section>
               <Section title="Matching-Übersicht (Mail Mo + Do, intern ans Team)" meta={`${matchingRecipientIds.length} Empfänger`}>
                 <div className="max-w-lg">

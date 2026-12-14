@@ -19,6 +19,7 @@
 // Einschalten. Vorher feuerte z.B. eine frisch aktivierte new_lead-Automatisierung für
 // ALLE Bestandskandidaten der Kampagne - mit Vorlagensets wäre das schnell passiert.
 
+import { INTERNE_ZUORDNUNG_FILTER } from "@/lib/assignment-status"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@/types/database"
 import { sendEmail } from "@/lib/brevo-mail"
@@ -184,7 +185,8 @@ export async function loadAutomationData(
     Promise.all(
       chunks(kanzleiCampaignIds).map((ids) =>
         pagedRows<{ campaign_id: string | null; candidate_id: string; created_at: string }>((from, to) =>
-          supabase.from("client_assignments").select("campaign_id, candidate_id, created_at").in("campaign_id", ids).is("removed_at", null).order("id").range(from, to)
+          // Paket 128: Zuordnungen in der Vorstellung bzw. nicht vermittelt kennt die Kanzlei nicht - keine Automatisierung.
+          supabase.from("client_assignments").select("campaign_id, candidate_id, created_at").in("campaign_id", ids).is("removed_at", null).not("status", "in", INTERNE_ZUORDNUNG_FILTER).order("id").range(from, to)
         )
       )
     ).then((parts) => parts.flat()),

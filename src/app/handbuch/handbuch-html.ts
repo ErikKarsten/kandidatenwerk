@@ -298,7 +298,15 @@ footer.end { color: var(--ink-faint); font-size: 14px; padding-top: 6px; }
         <li>In der <span class="path">Matching</span>-Übersicht: alle offenen Vorschläge über alle Kampagnen.</li>
         <li>Eigene Meta-Leads einer Kanzlei-Kampagne gehen von selbst an die Kanzlei, sobald ihr sie auf „Vorqualifiziert“ setzt.</li>
       </ul>
-      <p>Nach dem Zuordnen schickt die Automatisierung „Neuer Kandidat für die Kanzlei“ eine Mail an die Portal-Zugänge der Kanzlei. Sie ist in jeder Kanzlei-Kampagne von Anfang an eingeschaltet.</p>
+      <h3>Erst anrufen, dann an die Kanzlei</h3>
+      <p>Nach dem Zuordnen steht die Zuordnung auf <span class="ui">Vorstellung offen</span>. Die zuständige Person aus <span class="path">Einstellungen → E-Mail-Vorlagen → Kandidaten vorstellen</span> bekommt eine Aufgabe: den Kandidaten anrufen, ihm die Kanzlei vorstellen und Lust auf die Stelle machen. Solange sieht die Kanzlei ihn nicht und bekommt keine Mail. Intern seht ihr den Stand beim Kandidaten und beim Kunden.</p>
+      <p>Das Ergebnis tragt ihr unter <span class="path">Matching → Anrufen</span> oder am Kandidaten im Reiter <span class="ui">Zuordnung</span> ein:</p>
+      <ul>
+        <li><span class="ui">Hat Interesse – an Kanzlei geben</span>: Die Kanzlei sieht den Kandidaten. Die Automatisierung „Neuer Kandidat für die Kanzlei“ schickt die Mail an ihre Portal-Zugänge.</li>
+        <li><span class="ui">Will nicht vermittelt werden</span>: Die Zuordnung bleibt intern mit dem Status „Wollte nicht vermittelt werden“ sichtbar. Die Kanzlei erfährt nichts.</li>
+        <li><span class="ui">Nicht erreicht</span>: Die Aufgabe rückt auf den nächsten Werktag. Nach dem dritten Versuch entscheidet ihr: trotzdem weitergeben oder „Will nicht vermittelt werden“.</li>
+      </ul>
+      <p>Ausnahme: Hat sich jemand selbst über eine Kampagne dieser Kanzlei beworben, geht er ohne Anruf sofort an die Kanzlei.</p>
     </section>
 
     <section class="chap" id="matching">
@@ -315,7 +323,7 @@ footer.end { color: var(--ink-faint); font-size: 14px; padding-top: 6px; }
       </ul>
       <h3>Was ihr tun könnt</h3>
       <ul>
-        <li><span class="ui">Zuordnen</span> funktioniert wie in der Kampagne. Die Kanzlei bekommt den Kandidaten, die Automatisierung schickt die Mail.</li>
+        <li><span class="ui">Zuordnen</span> funktioniert wie in der Kampagne. Der Kandidat steht danach im Reiter <span class="ui">Anrufen</span>, bis das Ergebnis des Vorstellungsanrufs eingetragen ist. Erst dann bekommt die Kanzlei ihn.</li>
         <li><span class="ui">Nicht vorschlagen</span>, wahlweise mit Grund. Der Kandidat taucht bei dieser Kampagne nie wieder auf. Bei anderen Kampagnen bleibt er sichtbar. Im Verlauf steht ein Eintrag.</li>
         <li>Im Reiter <span class="ui">Nicht vorgeschlagen</span> seht ihr, wer wann und warum aussortiert hat. Dort könnt ihr es rückgängig machen.</li>
       </ul>

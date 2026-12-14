@@ -2,6 +2,8 @@
 // Umfang (Entscheidung 19.11.2026): lesen und übliche Arbeit - kein Löschen, keine
 // Massen-Mails. Schreibende Werkzeuge nutzen denselben Kern wie die Oberfläche
 // (src/lib/kern.ts): gleicher Verlauf, gleiche Automatisierungen und Benachrichtigungen.
+import { vorstellungAbschliessen } from "@/lib/vorstellung"
+import type { VorstellungErgebnis } from "@/lib/vorstellung-text"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@/types/database"
 import { revalidatePath } from "next/cache"
@@ -97,6 +99,7 @@ async function profilNamen(db: Db, ids: (string | null | undefined)[]): Promise<
 
 const STATUS_WERTE = CANDIDATE_STATUS_OPTIONS.map((o) => o.value)
 const ZUORDNUNG_WERTE = ASSIGNMENT_STATUS_OPTIONS.map((o) => o.value)
+// Paket 128: vorstellen/nicht_vermittelt sind intern - die Kanzlei sieht diese Zuordnungen nicht.
 const STATUS_ERKLAERUNG = CANDIDATE_STATUS_OPTIONS.map((o) => `${o.value} = ${o.label}`).join(", ")
 const ZUORDNUNG_ERKLAERUNG = ASSIGNMENT_STATUS_OPTIONS.map((o) => `${o.value} = ${o.label}`).join(", ")
 
@@ -486,7 +489,7 @@ export const WERKZEUGE: Werkzeug[] = [
   {
     name: "kandidat_kanzlei_zuordnen",
     title: "Kandidat einer Kanzlei zuordnen",
-    description: "Ordnet einen Kandidaten einer Kanzlei zu (ohne Kampagne), wie „Kanzlei zuordnen“ in der Oberfläche. Nur vorqualifizierte Kandidaten und nur Kanzleien in Phase „live“. Achtung: Die Automatisierung „Neuer Kandidat für die Kanzlei“ schickt der Kanzlei dann eine Mail. Vorher mit dem Nutzer abstimmen.",
+    description: "Ordnet einen Kandidaten einer Kanzlei zu (ohne Kampagne), wie „Kanzlei zuordnen“ in der Oberfläche. Nur vorqualifizierte Kandidaten und nur Kanzleien in Phase „live“. Die Zuordnung startet als „Vorstellung offen“: Die zuständige Person aus dem Team bekommt eine Aufgabe, den Kandidaten anzurufen; die Kanzlei sieht ihn erst danach (Werkzeug vorstellung_ergebnis). Hat er sich selbst über eine Kampagne dieser Kanzlei beworben, geht er sofort an die Kanzlei. Vorher mit dem Nutzer abstimmen.",
     inputSchema: { type: "object", properties: { kandidat_id: { type: "string" }, kunde_id: { type: "string" } }, required: ["kandidat_id", "kunde_id"], additionalProperties: false },
     annotations: schreiben,
     async run(db, ctx, args) {
@@ -524,6 +527,32 @@ export const WERKZEUGE: Werkzeug[] = [
         revalidatePath(`/dashboard/clients/${r.clientId}`)
       }
       return { ok: true, status: assignmentStatusLabel(status).label, unveraendert: r === null }
+    },
+  },
+  {
+    name: "vorstellung_ergebnis",
+    title: "Ergebnis des Vorstellungsanrufs eintragen",
+    description:
+      "Für Zuordnungen mit Status „Vorstellung offen“ (zuordnung_id bei kandidat_anzeigen): interesse = an die Kanzlei weitergeben (die Kanzlei sieht den Kandidaten und bekommt ggf. die Mail „Neuer Kandidat“), kein_interesse = bleibt intern als „Wollte nicht vermittelt werden“, nicht_erreicht = Versuch zählen und Aufgabe auf den nächsten Werktag schieben. interesse geht auch bei „Wollte nicht vermittelt werden“. Vorher mit dem Nutzer abstimmen.",
+    inputSchema: {
+      type: "object",
+      properties: { zuordnung_id: { type: "string" }, ergebnis: { type: "string", enum: ["interesse", "kein_interesse", "nicht_erreicht"] } },
+      required: ["zuordnung_id", "ergebnis"],
+      additionalProperties: false,
+    },
+    annotations: schreiben,
+    async run(db, ctx, args) {
+      const zid = id(args, "zuordnung_id")!
+      const ergebnis = text(args, "ergebnis", { pflicht: true }) as VorstellungErgebnis
+      if (!["interesse", "kein_interesse", "nicht_erreicht"].includes(ergebnis)) throw new WerkzeugFehler("Unbekanntes Ergebnis.")
+      const { data: zu } = await db.from("client_assignments").select("candidate_id").eq("id", zid).maybeSingle()
+      if (!zu) throw new WerkzeugFehler("Zuordnung nicht gefunden.")
+      await kandidatPruefen(db, ctx, zu.candidate_id)
+      const r = await vorstellungAbschliessen(db, ctx.userId, zid, ergebnis)
+      if ("error" in r) throw new WerkzeugFehler(r.error)
+      revalidatePath(`/dashboard/candidates/${r.candidateId}`)
+      revalidatePath(`/dashboard/clients/${r.clientId}`)
+      return { ok: true, ergebnis, versuche: r.versuche, link: link(`/dashboard/candidates/${r.candidateId}`) }
     },
   },
   {

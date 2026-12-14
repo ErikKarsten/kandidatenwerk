@@ -66,7 +66,7 @@ export default async function CandidateDetailPage({
     // gleichzeitig mehreren Kanzleien zugeordnet sein, siehe assignToCampaignAction.
     supabase
       .from("client_assignments")
-      .select("id, status, client_id, campaign_id, campaigns(title, field_template_id)")
+      .select("id, status, client_id, campaign_id, vorstellung_versuche, campaigns(title, field_template_id)")
       .eq("candidate_id", id)
       .is("removed_at", null),
     supabase
@@ -221,6 +221,7 @@ export default async function CandidateDetailPage({
       status: a.status,
       campaignId: a.campaign_id,
       campaignTitle: campaign?.title ?? null,
+      versuche: a.vorstellung_versuche ?? 0,
     }
   })
 

@@ -4,6 +4,8 @@ import { redirect } from "next/navigation"
 import { revalidatePath } from "next/cache"
 import { createSupabaseServerClient } from "@/lib/supabase-server"
 import { getStaffContext, requireStaffUser } from "@/lib/auth-guards"
+import { VORSTELLUNG_STATUS } from "@/lib/assignment-status"
+import { vorstellungStarten } from "@/lib/vorstellung"
 import { ensureCampaignAssignment } from "@/lib/client-assignment"
 import {
   rankAvailableCandidates,
@@ -730,11 +732,13 @@ export async function assignCandidateToCampaignAction(
   const campaign = await loadKanzleiCampaign(supabase, campaignId)
   if (!campaign) return { error: "Kampagne nicht gefunden." }
 
+  let zuordnung: Awaited<ReturnType<typeof ensureCampaignAssignment>>
   try {
     // Mails dazu laufen ausschließlich über die Automatisierungen der Kampagne (Auslöser
     // "Kandidat der Kampagne zugeordnet", Paket 21).
-    await ensureCampaignAssignment(supabase, candidateId, campaignId, guard.staff.userId)
-    triggerAutomationsNow([campaignId])
+    // Paket 128: erst Vorstellung durchs Team (außer eigene Bewerbung über die Kampagne).
+    zuordnung = await ensureCampaignAssignment(supabase, candidateId, campaignId, guard.staff.userId, { vorstellen: true })
+    if (zuordnung.status !== VORSTELLUNG_STATUS) triggerAutomationsNow([campaignId])
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }
@@ -746,6 +750,7 @@ export async function assignCandidateToCampaignAction(
     created_by: guard.staff.userId,
   })
   if (historyError) console.error("Verlaufseintrag fehlgeschlagen:", historyError.message)
+  if (zuordnung.created && zuordnung.status === VORSTELLUNG_STATUS) await vorstellungStarten(supabase, guard.staff.userId, zuordnung.id)
 
   revalidatePath(`/dashboard/campaigns/${campaignId}`)
   revalidatePath(`/dashboard/candidates/${candidateId}`)

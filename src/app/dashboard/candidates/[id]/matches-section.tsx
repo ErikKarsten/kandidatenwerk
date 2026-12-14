@@ -3,7 +3,9 @@
 import { useState, useTransition } from "react"
 import { updateAssignmentStatusAction, removeClientAssignmentAction } from "./actions"
 import { safeAction } from "@/lib/safe-action"
-import { ASSIGNMENT_STATUS_OPTIONS } from "@/lib/assignment-status"
+import { VORSTELLUNG_STATUS, waehlbareZuordnungsStatus } from "@/lib/assignment-status"
+import { MAX_VERSUCHE } from "@/lib/vorstellung-text"
+import { vorstellungErgebnisAction } from "@/app/dashboard/matching/vorstellung-actions"
 
 // Status-Liste und Farben zentral in src/lib/assignment-status.ts (Paket 15, T-71).
 export { ASSIGNMENT_STATUS_OPTIONS, assignmentStatusLabel } from "@/lib/assignment-status"
@@ -15,6 +17,8 @@ export interface ActiveAssignment {
   // Zuordnung zu einer Kanzlei-Kampagne (T-36); null = ältere Zuordnung "Kanzlei allgemein"
   campaignId?: string | null
   campaignTitle?: string | null
+  // Paket 128: "nicht erreicht" beim Vorstellungsanruf
+  versuche?: number
 }
 
 // Kompakte Status-/Entfernen-Steuerung für eine bestehende aktive Zuordnung - genutzt im
@@ -54,10 +58,14 @@ export function AssignmentControl({ assignment }: { assignment: ActiveAssignment
         className="rounded border px-1.5 py-0.5 text-xs focus:outline-none disabled:opacity-50"
         style={{ borderColor: "#dde3ea", backgroundColor: "white" }}
       >
-        {ASSIGNMENT_STATUS_OPTIONS.map((opt) => (
+        {waehlbareZuordnungsStatus(assignment.status).map((opt) => (
           <option key={opt.value} value={opt.value}>{opt.label}</option>
         ))}
       </select>
+
+      {assignment.status === VORSTELLUNG_STATUS && (
+        <NichtErreicht assignmentId={assignment.id} versuche={assignment.versuche ?? 0} />
+      )}
 
       {removeConfirm ? (
         <span className="flex items-center gap-1">
@@ -88,5 +96,37 @@ export function AssignmentControl({ assignment }: { assignment: ActiveAssignment
 
       {error && <p className="text-xs text-red-600">{error}</p>}
     </div>
+  )
+}
+
+// Vorstellungsanruf (Paket 128): "nicht erreicht" zählt mit und schiebt die Aufgabe einen
+// Werktag; nach MAX_VERSUCHE muss über die Auswahl entschieden werden.
+function NichtErreicht({ assignmentId, versuche }: { assignmentId: string; versuche: number }) {
+  const [n, setN] = useState(versuche)
+  const [pending, startTransition] = useTransition()
+  const [error, setError] = useState<string | null>(null)
+  if (n >= MAX_VERSUCHE) {
+    return <span className="text-xs font-medium" style={{ color: "#b45309" }}>{n}× nicht erreicht – bitte entscheiden</span>
+  }
+  return (
+    <span className="flex items-center gap-1">
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() =>
+          startTransition(async () => {
+            setError(null)
+            const r = await safeAction(() => vorstellungErgebnisAction(assignmentId, "nicht_erreicht"))
+            if (r && "error" in r) setError(r.error)
+            else if (r && "versuche" in r) setN(r.versuche)
+          })
+        }
+        className="rounded border px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+        style={{ borderColor: "#dde3ea" }}
+      >
+        Nicht erreicht{n > 0 ? ` (${n}×)` : ""}
+      </button>
+      {error && <span className="text-xs text-red-600">{error}</span>}
+    </span>
   )
 }

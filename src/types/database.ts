@@ -841,6 +841,7 @@ export type Database = {
           removed_at: string | null
           campaign_id: string | null
           client_touched_at: string | null
+          vorstellung_versuche: number
         }
         Insert: {
           id?: string
@@ -852,6 +853,7 @@ export type Database = {
           removed_at?: string | null
           campaign_id?: string | null
           client_touched_at?: string | null
+          vorstellung_versuche?: number
         }
         Update: {
           id?: string
@@ -863,6 +865,7 @@ export type Database = {
           removed_at?: string | null
           campaign_id?: string | null
           client_touched_at?: string | null
+          vorstellung_versuche?: number
         }
         Relationships: [
           {

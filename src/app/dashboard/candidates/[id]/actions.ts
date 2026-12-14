@@ -6,6 +6,8 @@ import { createSupabaseServerClient } from "@/lib/supabase-server"
 import { getStaffContext, requireStaffUser } from "@/lib/auth-guards"
 import { geocodePlz } from "@/lib/geocode-plz"
 import { matchCandidateToCampaigns } from "@/lib/matching"
+import { VORSTELLUNG_STATUS } from "@/lib/assignment-status"
+import { vorstellungStarten } from "@/lib/vorstellung"
 import { ensureCampaignAssignment } from "@/lib/client-assignment"
 import { berufsbildLabel } from "@/lib/berufsbild"
 import { loadBerufsbilder } from "@/lib/berufsbilder-server"
@@ -418,11 +420,13 @@ export async function assignToCampaignAction(
   const guard = await getStaffContext(supabase)
   if ("error" in guard) return guard
 
+  let zuordnung: Awaited<ReturnType<typeof ensureCampaignAssignment>>
   try {
     // Mails dazu laufen ausschließlich über die Automatisierungen der Kampagne (Auslöser
     // "Kandidat der Kampagne zugeordnet", Paket 21).
-    await ensureCampaignAssignment(supabase, candidateId, campaignId, guard.staff.userId)
-    triggerAutomationsNow([campaignId])
+    // Paket 128: erst Vorstellung durchs Team (außer eigene Bewerbung über die Kampagne).
+    zuordnung = await ensureCampaignAssignment(supabase, candidateId, campaignId, guard.staff.userId, { vorstellen: true })
+    if (zuordnung.status !== VORSTELLUNG_STATUS) triggerAutomationsNow([campaignId])
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }
@@ -440,6 +444,7 @@ export async function assignToCampaignAction(
     content: `Zugeordnet zu Kampagne „${campaign?.title ?? campaignId}“${clientName ? ` (${clientName})` : ""}`,
     created_by: guard.staff.userId,  })
   if (historyError) console.error("Verlaufseintrag fehlgeschlagen:", historyError.message)
+  if (zuordnung.created && zuordnung.status === VORSTELLUNG_STATUS) await vorstellungStarten(supabase, guard.staff.userId, zuordnung.id)
 
   revalidatePath(`/dashboard/candidates/${candidateId}`)
   if (campaign?.client_id) revalidatePath(`/dashboard/clients/${campaign.client_id}`)
