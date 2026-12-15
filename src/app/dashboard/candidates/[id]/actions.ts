@@ -16,6 +16,10 @@ import { triggerAutomationsNow } from "@/lib/automation-trigger"
 import { normalizeTags } from "@/lib/candidate-tags"
 import { friendlyAiError } from "@/lib/llm"
 import { addCandidateNote, assignCandidateToClient, setAssignmentStatus } from "@/lib/kern"
+import type { SupabaseClient } from "@supabase/supabase-js"
+import { createSupabaseAdminClient } from "@/lib/supabase-admin"
+import { mergeCandidates } from "@/lib/duplicate-merge"
+import { ladeDublettenHinweise } from "@/lib/dubletten-hinweis"
 
 export async function updateCandidateProfileAction(
   candidateId: string,
@@ -542,5 +546,39 @@ export async function assignCandidateToClientAction(candidateId: string, clientI
   if (result) return result
   revalidatePath(`/dashboard/candidates/${candidateId}`)
   revalidatePath(`/dashboard/clients/${clientId}`)
+  return null
+}
+
+// Paket 134: Mehrfachbewerbung direkt am Kandidaten zusammenführen. keepId bleibt, der
+// andere Eintrag (gleiche E-Mail oder Telefonnummer) geht mit Verlauf, Dateien, Aufgaben und
+// Zuordnungen darin auf und wird gelöscht - wie bei den Dubletten unter Fehlermeldungen,
+// aber für das ganze Team (Löschen darf das Team ohnehin).
+export async function mergeDublettAction(keepId: string, otherId: string): Promise<{ error: string } | null> {
+  const supabase = await createSupabaseServerClient()
+  const ctx = await getStaffContext(supabase)
+  if ("error" in ctx) return { error: ctx.error }
+  if (keepId === otherId) return { error: "Das ist derselbe Eintrag." }
+
+  // Nur echte Paare zulassen, die die Person auch sehen darf (Prüfung mit ihren Rechten).
+  const hinweise = await ladeDublettenHinweise(supabase, [keepId])
+  if (!(hinweise.get(keepId) ?? []).some((h) => h.otherId === otherId)) {
+    return { error: "Die beiden Einträge haben keine gemeinsame E-Mail oder Telefonnummer (mehr)." }
+  }
+
+  const admin = createSupabaseAdminClient() as unknown as SupabaseClient
+  try {
+    await mergeCandidates(admin, keepId, otherId)
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+  // Offene Dublettenfälle mit dem gelöschten Eintrag sind damit erledigt.
+  await admin
+    .from("duplicate_cases")
+    .update({ status: "zusammengefuehrt", resolved_by: ctx.staff.userId, resolved_at: new Date().toISOString() })
+    .eq("status", "offen")
+    .contains("record_ids", [otherId])
+
+  revalidatePath(`/dashboard/candidates/${keepId}`)
+  revalidatePath("/dashboard/candidates")
   return null
 }

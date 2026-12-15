@@ -38,6 +38,8 @@ import { SAMPLE_TAG } from "@/lib/candidate-tags"
 import { CopyButton } from "@/components/ui/copy-button"
 import { safeAction } from "@/lib/safe-action"
 import { useUnsavedWarning } from "@/lib/use-unsaved-warning"
+import { DublettenBox } from "./dubletten-box"
+import type { DublettenHinweis } from "@/lib/dubletten-hinweis"
 
 const STATUS_OPTIONS = CANDIDATE_STATUS_OPTIONS
 const STATUS_COLORS = Object.fromEntries(CANDIDATE_STATUS_OPTIONS.map((o) => [o.value, o]))
@@ -96,11 +98,13 @@ interface CandidateDetailProps {
   initialTab?: "zuordnung" | "dateien" | "kommunikation" | "aufgaben"
   communication: { vars: TemplateVars; templates: MessageTemplate[]; messages: CandidateMessage[] }
   knownTags: string[]
+  // Paket 134: andere Einträge derselben Person (gleiche E-Mail oder Telefonnummer).
+  dubletten?: DublettenHinweis[]
 }
 
 type ModalStep = null | "choice"
 
-export function CandidateDetail({ candidate, canSeeSamples = true, history, files, activeAssignments, clients, clientNotes, profiles, customFieldDefinitions, templateFieldKeys, kanzleiCampaigns, kanzleien, communication, knownTags, tasks, currentUserId, initialTab }: CandidateDetailProps) {
+export function CandidateDetail({ candidate, canSeeSamples = true, history, files, activeAssignments, clients, clientNotes, profiles, customFieldDefinitions, templateFieldKeys, kanzleiCampaigns, kanzleien, communication, knownTags, tasks, currentUserId, initialTab, dubletten = [] }: CandidateDetailProps) {
   const router = useRouter()
   const goBack = useGoBack("/dashboard/candidates")
   const [statusPending, startStatusTransition] = useTransition()
@@ -246,6 +250,7 @@ export function CandidateDetail({ candidate, canSeeSamples = true, history, file
             </button>
           </div>
         )}
+        <DublettenBox candidateId={candidate.id} dubletten={dubletten} />
         {/* Kopf (Paket 69): eine Karte - oben wer (Initialen, Name, Status, Tags) und die
             Aktionen, unten Kontakt und Herkunft in einer ruhigen Zeile. */}
         <button

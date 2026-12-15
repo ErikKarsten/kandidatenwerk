@@ -15,6 +15,7 @@ import { canSeeSamples as profileSeesSamples } from "@/lib/teams"
 import { LIVE_PHASE } from "@/lib/client-assignment"
 import { bodyWithoutSavedNote, filesOfMessage } from "@/lib/inbound-replies"
 import { getRequestProfile, getRequestUser } from "@/lib/request-auth"
+import { ladeDublettenHinweise } from "@/lib/dubletten-hinweis"
 
 export default async function CandidateDetailPage({
   params,
@@ -47,6 +48,7 @@ export default async function CandidateDetailPage({
     { data: messageTemplateRows },
     { data: tagRows },
     berufsbilder,
+    dublettenMap,
   ] = await Promise.all([
     supabase
       .from("candidates")
@@ -116,6 +118,8 @@ export default async function CandidateDetailPage({
     supabase.from("automation_templates").select("id, name, subject, body_html").eq("recipient", "candidate").order("name"),
     supabase.from("candidate_tag_list").select("tag").order("tag"),
     loadBerufsbilder(),
+    // Paket 134: Mehrfachbewerbung (gleiche E-Mail oder Telefonnummer) oben anzeigen.
+    ladeDublettenHinweise(supabase, [id]),
   ])
 
   if (!candidate) notFound()
@@ -330,6 +334,7 @@ export default async function CandidateDetailPage({
       currentUserId={user?.id ?? ""}
       initialTab={tab === "aufgaben" || tab === "zuordnung" || tab === "dateien" || tab === "kommunikation" ? tab : undefined}
       knownTags={knownTags}
+      dubletten={dublettenMap.get(id) ?? []}
     />
   )
 }

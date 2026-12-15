@@ -11,6 +11,7 @@ import { SampleCandidatesButton } from "./sample-candidates-button"
 import { canCreateSamples, canSeeSamples as profileSeesSamples } from "@/lib/teams"
 import { SAMPLE_TAG } from "@/lib/candidate-tags"
 import { getRequestProfile } from "@/lib/request-auth"
+import { dublettenOrt, ladeDublettenHinweise } from "@/lib/dubletten-hinweis"
 
 const ARCHIVED_STATUS = "Archiviert"
 // Interner Status oder - mit Präfix "kunde:" - Status beim Kunden (Paket 31).
@@ -124,6 +125,8 @@ export default async function CandidatesPage({
     supabase.from("candidate_tag_list").select("tag").order("tag"),
     campaignFilter ? supabase.from("campaigns").select("title").eq("id", campaignFilter).maybeSingle() : Promise.resolve({ data: null }),
   ])
+  // Paket 134: Mehrfachbewerbungen (gleiche E-Mail oder Telefonnummer) direkt in der Liste.
+  const dubletten = await ladeDublettenHinweise(supabase, (data ?? []).map((c) => c.id).filter((id): id is string => !!id))
   const knownTags = (tagRows ?? []).map((r) => r.tag).filter((t): t is string => !!t && (canSeeSamples || t !== SAMPLE_TAG))
 
   // Generierte View-Spalten sind laut database.ts pauschal nullable (PostgREST gibt
@@ -142,6 +145,7 @@ export default async function CandidatesPage({
     updated_at: c.updated_at ?? c.created_at ?? "",
     custom_fields: (c.custom_fields as Record<string, string> | null) ?? null,
     tags: c.tags ?? [],
+    dubletten: (dubletten.get(c.id ?? "") ?? []).map((h) => ({ otherId: h.otherId, ort: dublettenOrt(h), gleich: h.gleich })),
     assignments: Array.isArray(c.assignments) ? (c.assignments as { client_id: string; client_name: string; status: string }[]) : [],
     campaigns: c.campaign_id
       ? {
