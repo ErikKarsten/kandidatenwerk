@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@/types/database"
 import { SAMPLE_TAG } from "@/lib/candidate-tags"
 import { renderEmailLayout } from "@/lib/email-layout"
-import { isKs24Campaign } from "@/lib/meta-campaigns-parse"
+import { isKs24Campaign } from "@/lib/meta-kampagnen-namen"
 import { APP_BASE_URL } from "@/lib/app-url"
 
 // #Kampagnenname in Mails an Kandidaten (Paket 46): interne Meta-Kampagnennamen wie

@@ -14,6 +14,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@/types/database"
 import { ASSIGNABLE_STATUS, isSampleCandidate } from "@/lib/client-assignment"
 import { LIVE_PHASE } from "@/lib/client-project"
+import { getRequestProfile } from "@/lib/request-auth"
 
 type Db = SupabaseClient<Database>
 
@@ -91,9 +92,8 @@ export async function alleLeadsZuruecknehmen(db: Db, clientId: string): Promise<
 
 // Für Portal-Seiten: Hat die Kanzlei des angemeldeten Portal-Nutzers die Freischaltung?
 export async function portalSiehtAlleLeads(supabase: Db): Promise<boolean> {
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return false
-  const { data: profil } = await supabase.from("profiles").select("client_id").eq("id", user.id).maybeSingle()
+  // Paket 133: eigenes Profil einmal pro Seitenaufruf (request-auth.ts).
+  const profil = await getRequestProfile()
   if (!profil?.client_id) return false
   const { data: kunde } = await supabase.from("clients").select("portal_alle_leads").eq("id", profil.client_id).maybeSingle()
   return !!kunde?.portal_alle_leads

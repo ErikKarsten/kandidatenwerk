@@ -6,8 +6,7 @@ import { Lock, LockOpen, Search } from "lucide-react"
 import type { MapCircle, MapPoint, MatchesMapHandle, SearchPin } from "@/components/dashboard/matches-map"
 import { CandidatePanel } from "@/components/dashboard/candidate-panel/candidate-panel"
 import type { AdArea } from "@/lib/meta-campaigns-queries"
-import { geocodePlz } from "@/lib/geocode-plz"
-import { searchLocationAction } from "./actions"
+import { plzKoordinatenAction, searchLocationAction } from "./actions"
 import { anonymousName, useShowMode } from "@/lib/show-mode"
 import { useBerufsbilder } from "@/components/berufsbild-context"
 import { RadiusControl } from "@/components/ui/radius-control"
@@ -218,16 +217,18 @@ export function MapOverview({
       return
     }
 
-    // PLZ (genau 5 Ziffern) lokal aus der bereits vorhandenen PLZ-Koordinatentabelle
-    // auflösen - kein Netzwerk nötig, gleicher Mechanismus wie bei Kunden. Alles
-    // andere wird als Ortsname behandelt und per Server Action (Nominatim) gesucht.
+    // PLZ (genau 5 Ziffern) über die PLZ-Koordinatentabelle auf dem Server auflösen
+    // (Paket 133, vorher im Browser). Alles andere wird als Ortsname behandelt und per
+    // Server Action (Nominatim) gesucht.
     if (/^\d{5}$/.test(query)) {
-      const coords = geocodePlz(query)
-      if (!coords) {
-        setSearchError(`PLZ "${query}" nicht gefunden.`)
-        return
-      }
-      focusOn({ lat: coords.lat, lng: coords.lng, label: `PLZ ${query}` }, { pin: true, fly: true })
+      startSearchTransition(async () => {
+        const coords = await plzKoordinatenAction(query)
+        if (!coords) {
+          setSearchError(`PLZ "${query}" nicht gefunden.`)
+          return
+        }
+        focusOn({ lat: coords.lat, lng: coords.lng, label: `PLZ ${query}` }, { pin: true, fly: true })
+      })
       return
     }
 

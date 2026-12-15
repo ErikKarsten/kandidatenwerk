@@ -116,16 +116,6 @@ export function extractLeadFormId(creative: unknown): string | null {
 
 export const LEAD_OBJECTIVES = new Set(["OUTCOME_LEADS", "LEAD_GENERATION"])
 
-// Nur Kampagnen, deren Name mit "KS24" BEGINNT, werden importiert und ausgewertet
-// (Paket 14, T-64; seit Paket 18 als Präfix) - die übrigen Kampagnen im Werbekonto sind
-// kanzleieigene Anzeigen, deren Leads nicht über Kandidatenwerk laufen. Tolerant gegenüber
-// "KS 24" / "ks-24".
-export function isKs24Campaign(name: string | null | undefined): boolean {
-  return /^\s*ks[\s-]?24\b/i.test(name ?? "")
-}
-
-// Lead-Formular einer eigenen Meta-Kampagne wählbar (Paket 80): aktiv - ohne Zugriff auf
-// die Seite kennen wir den Status nicht, dann unter Vorbehalt.
-export function isSelectableForm(f: { accessible: boolean; formStatus: string | null }): boolean {
-  return !f.accessible || !f.formStatus || f.formStatus === "ACTIVE"
-}
+// isKs24Campaign / isSelectableForm stehen seit Paket 133 in meta-kampagnen-namen.ts (ohne
+// PLZ-Tabelle, damit sie in Browser-Code nicht 95 KB Koordinaten mitziehen).
+export { isKs24Campaign, isSelectableForm } from "@/lib/meta-kampagnen-namen"

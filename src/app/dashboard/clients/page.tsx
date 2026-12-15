@@ -8,6 +8,7 @@ import { PROJECT_PHASES } from "@/lib/client-project"
 import { type PipelineSegment } from "@/components/dashboard/client-card"
 import type { PageSize } from "@/components/ui/pagination-bar"
 import { ClientsList, type ClientListItem, type ClientsSortOption, type ClientsStatusFilter, type ClientsMarkeFilter } from "./clients-list"
+import { getRequestUser } from "@/lib/request-auth"
 
 const ARCHIVED_STATUS = "Archiviert"
 
@@ -86,7 +87,7 @@ export default async function ClientsPage({
 
   const supabase = await createSupabaseServerClient()
   const [{ data: { user } }, { data: teamRows }, { data: markenRows }] = await Promise.all([
-    supabase.auth.getUser(),
+    getRequestUser().then((user) => ({ data: { user } })), // Paket 133: lokal, einmal pro Seitenaufruf
     supabase.from("profiles").select("id, full_name").in("role", ["agency_admin", "agency_member"]).order("full_name"),
     supabase.from("clients").select("id").eq("campaign_via_client_brand", true),
   ])

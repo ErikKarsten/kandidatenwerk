@@ -25,9 +25,11 @@ const STAFF_ROLES: readonly string[] = ["agency_admin", "agency_member"]
 export async function getStaffContext(
   supabase: ServerSupabase
 ): Promise<{ error: string } | { staff: StaffContext }> {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  // Paket 133: getClaims() prüft das Token lokal (siehe request-auth.ts) - spart bei
+  // jedem Button-Klick eine Netzwerkanfrage an Supabase Auth. Gelöschte Logins scheitern
+  // weiter an der Profil-Abfrage unten.
+  const { data: claimsData } = await supabase.auth.getClaims()
+  const user = claimsData?.claims?.sub ? { id: claimsData.claims.sub } : null
   if (!user) return { error: "Nicht eingeloggt." }
 
   const { data: profile } = await supabase

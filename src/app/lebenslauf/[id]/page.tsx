@@ -7,6 +7,7 @@ import { SAMPLE_TAG } from "@/lib/candidate-tags"
 import { loadBerufsbilder } from "@/lib/berufsbilder-server"
 import { CvToolbar } from "./cv-toolbar"
 import { loadPortalCvContext, type PortalCvContext } from "@/lib/portal-cv"
+import { getRequestUser } from "@/lib/request-auth"
 
 export const metadata = { title: "Lebenslauf – Kandidatenwerk" }
 
@@ -28,9 +29,7 @@ export default async function LebenslaufPage({
   const ctx = await getStaffContext(supabase)
   let portal: PortalCvContext | null = null
   if ("error" in ctx) {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const user = await getRequestUser()
     if (!user) redirect("/login")
     portal = await loadPortalCvContext(supabase, id)
     if (!portal) notFound()

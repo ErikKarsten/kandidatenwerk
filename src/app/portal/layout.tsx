@@ -3,24 +3,18 @@ import { createSupabaseServerClient } from "@/lib/supabase-server"
 import { PortalSidebar } from "./portal-sidebar"
 import { ResponsiveShell } from "@/components/layout/responsive-shell"
 import { getAgencyLogoUrl } from "@/lib/agency-logo"
+import { getRequestProfile, getRequestUser } from "@/lib/request-auth"
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createSupabaseServerClient()
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  // Paket 133: Login lokal geprüft, Profil einmal pro Seitenaufruf (request-auth.ts).
+  const [user, profile] = await Promise.all([getRequestUser(), getRequestProfile()])
 
   // middleware.ts sichert das schon ab (Redirect bei fehlendem Login), das hier ist
   // nur das zweite Sicherheitsnetz, falls das Layout doch mal ohne Middleware
   // gerendert wird - gleiches Prinzip wie an anderen Stellen im Dashboard.
   if (!user) redirect("/login")
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("client_id")
-    .eq("id", user.id)
-    .single()
 
   if (!profile?.client_id) redirect("/login")
 

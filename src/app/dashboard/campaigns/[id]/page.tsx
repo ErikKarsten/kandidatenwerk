@@ -14,9 +14,9 @@ export default async function CampaignDetailPage({
 
   // Automatisierungs-Vorlagen und -Sets der Agentur (Paket 15, T-74) für den Reiter
   // Automatisierungen (automations-tab.tsx).
-  const automationTemplates = await getAutomationTemplates()
-
-  const [{ data: campaign }, { data: candidates }, { data: automations }, { data: clientRows }, { data: templateRows }] = await Promise.all([
+  // Paket 133: in derselben Runde wie der Rest (lief vorher davor).
+  const [automationTemplates, { data: campaign }, { data: candidates }, { data: automations }, { data: clientRows }, { data: templateRows }] = await Promise.all([
+    getAutomationTemplates(),
     supabase
       .from("campaigns")
       .select("*, clients(id, name, project_phase)")

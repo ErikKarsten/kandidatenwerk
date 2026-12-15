@@ -6,6 +6,7 @@ import { ASSIGNABLE_STATUS } from "@/lib/client-assignment"
 import { LIVE_PHASE } from "@/lib/client-project"
 import { canSeeSamples } from "@/lib/teams"
 import { SAMPLE_TAG } from "@/lib/candidate-tags"
+import { getRequestProfile } from "@/lib/request-auth"
 
 type MapCandidateRow = { id: string; first_name: string; last_name: string; lat: number | null; lng: number | null; campaign_id: string | null; berufsbild: string | null }
 
@@ -35,10 +36,7 @@ async function fetchAllCandidates(
 
 export default async function MapPage() {
   const supabase = await createSupabaseServerClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  const { data: me } = user ? await supabase.from("profiles").select("role, team").eq("id", user.id).maybeSingle() : { data: null }
+  const me = await getRequestProfile() // Paket 133: einmal pro Seitenaufruf
 
   // Drei getrennte, schlanke Abfragen statt eines verschachtelten Selects
   // (candidates -> campaigns -> clients): vermeidet die bekannte Array/Objekt-

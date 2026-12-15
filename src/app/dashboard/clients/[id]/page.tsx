@@ -9,6 +9,7 @@ import type { PageSize } from "@/components/ui/pagination-bar"
 import { ClientDetail } from "./client-detail"
 import { loadProfileFieldConfig } from "@/lib/profile-field-config"
 import { assigneeLabel } from "@/lib/teams"
+import { getRequestUser } from "@/lib/request-auth"
 
 const CAMPAIGN_STATUS_VALUES = new Set(["active", "paused", "completed", "Archiviert"])
 const PAGE_SIZES: readonly PageSize[] = [10, 20, 50]
@@ -124,7 +125,7 @@ export default async function ClientDetailPage({
       .order("created_at", { ascending: false })
       .limit(300),
     supabase.from("profiles").select("id, full_name, role, rollen").in("role", ["agency_admin", "agency_member"]).order("full_name"),
-    supabase.auth.getUser(),
+    getRequestUser().then((user) => ({ data: { user } })), // Paket 133: lokal, einmal pro Seitenaufruf
     // Standorte (Paket 16, T-75) - Kanzleiprofil, Stammdaten und Stellen.
     supabase.from("client_locations").select("id, strasse, plz, ort, lat, lng, is_primary").eq("client_id", id).order("created_at"),
     supabase

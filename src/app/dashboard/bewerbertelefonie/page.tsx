@@ -53,7 +53,8 @@ export default async function BewerbertelefoniePage({ searchParams }: { searchPa
 
   // Einen Tag Puffer je Seite (UTC vs. deutsche Zeit), gefiltert wird nach deutschem Datum.
   const admin = createSupabaseAdminClient() as unknown as SupabaseClient
-  const [{ data, error }, queue, st, heute] = await Promise.all([
+  // Paket 133: laufende Anrufe und "geändert von" in derselben Runde statt danach.
+  const [{ data, error }, queue, st, heute, { data: laufend }] = await Promise.all([
     db
       .from("ki_anrufe")
       .select("id, candidate_id, versuch, geholt_am, beendet_am, ergebnis, dauer_sekunden, zusammenfassung, stimme, aufnahme_pfad, rueckruf_um, candidates(first_name, last_name)")
@@ -65,14 +66,14 @@ export default async function BewerbertelefoniePage({ searchParams }: { searchPa
     warteschlange(admin).catch(() => null),
     steuerungLesen(admin),
     anrufeHeute(admin),
+    // .neq lässt NULL (laufende Anrufe) weg - die holen wir extra.
+    db
+      .from("ki_anrufe")
+      .select("id, candidate_id, versuch, geholt_am, beendet_am, ergebnis, dauer_sekunden, zusammenfassung, stimme, aufnahme_pfad, rueckruf_um, candidates(first_name, last_name)")
+      .is("ergebnis", null)
+      .gte("geholt_am", vorMinuten(20)),
   ])
   const { data: geaendertVon } = st.geaendertVon ? await admin.from("profiles").select("full_name").eq("id", st.geaendertVon).maybeSingle() : { data: null }
-  // .neq lässt NULL (laufende Anrufe) weg - die holen wir extra.
-  const { data: laufend } = await db
-    .from("ki_anrufe")
-    .select("id, candidate_id, versuch, geholt_am, beendet_am, ergebnis, dauer_sekunden, zusammenfassung, stimme, aufnahme_pfad, rueckruf_um, candidates(first_name, last_name)")
-    .is("ergebnis", null)
-    .gte("geholt_am", vorMinuten(20))
 
   const zeilen = ((data ?? []) as unknown as Zeile[]).filter((z) => berlinDatum(z.geholt_am) >= range.from && berlinDatum(z.geholt_am) <= range.to)
   const k = kennzahlen(zeilen, range)
