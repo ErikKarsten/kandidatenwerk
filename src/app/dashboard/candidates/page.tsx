@@ -10,6 +10,7 @@ import { CandidatesList, type CandidateListItem, type CandidatesSortOption } fro
 import { SampleCandidatesButton } from "./sample-candidates-button"
 import { canCreateSamples, canSeeSamples as profileSeesSamples } from "@/lib/teams"
 import { SAMPLE_TAG } from "@/lib/candidate-tags"
+import { getRequestProfile } from "@/lib/request-auth"
 
 const ARCHIVED_STATUS = "Archiviert"
 // Interner Status oder - mit Präfix "kunde:" - Status beim Kunden (Paket 31).
@@ -69,8 +70,7 @@ export default async function CandidatesPage({
 
   const supabase = await createSupabaseServerClient()
   // Musterdatensätze nur für Admins und den Vertrieb (Paket 44/91).
-  const { data: { user } } = await supabase.auth.getUser()
-  const { data: me } = user ? await supabase.from("profiles").select("role, team").eq("id", user.id).maybeSingle() : { data: null }
+  const me = await getRequestProfile() // Paket 133: einmal pro Seitenaufruf
   const canSeeSamples = profileSeesSamples(me)
   const tagFilter = !canSeeSamples && tagFilterRaw === SAMPLE_TAG ? "alle" : tagFilterRaw
 

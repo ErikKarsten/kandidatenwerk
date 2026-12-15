@@ -34,3 +34,33 @@ export function DetailPageSkeleton({ cards = 2, label = "Wird geladen…" }: { c
     </div>
   )
 }
+
+// Paket 133: Platzhalter für Übersichten (Liste/Tabelle) - gilt über dashboard/loading.tsx
+// bzw. portal/loading.tsx für alle Seiten ohne eigenen Platzhalter. Vorher passierte nach
+// einem Klick auf z. B. "Kunden" sichtbar nichts, bis der Server fertig war.
+export function ListPageSkeleton({ rows = 8, label = "Wird geladen…" }: { rows?: number; label?: string }) {
+  return (
+    <div className="flex flex-col gap-6 p-4 sm:p-8" aria-busy="true" aria-label={label}>
+      <div className="flex items-center justify-between gap-3">
+        <Bar className="h-8 w-56" />
+        <Bar className="h-9 w-32" />
+      </div>
+      <div className="flex flex-wrap gap-3">
+        {Array.from({ length: 4 }, (_, i) => (
+          <Bar key={i} className="h-9 w-36" />
+        ))}
+      </div>
+      <div className="flex flex-col gap-0 rounded-xl border bg-white" style={{ borderColor: "#dde3ea" }}>
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="flex items-center gap-4 border-b px-6 py-4 last:border-b-0" style={{ borderColor: "#eef1f5" }}>
+            <Bar className="h-4 w-1/4" />
+            <Bar className="h-4 w-1/5" />
+            <Bar className="h-4 w-1/6" />
+            <Bar className="ml-auto h-5 w-16 rounded-full" />
+          </div>
+        ))}
+      </div>
+      <p className="text-center text-xs text-gray-400">{label}</p>
+    </div>
+  )
+}

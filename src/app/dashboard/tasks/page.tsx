@@ -1,6 +1,7 @@
 import { createSupabaseServerClient } from "@/lib/supabase-server"
 import { TasksList } from "./tasks-list"
 import { assigneeLabel } from "@/lib/teams"
+import { getRequestProfile, getRequestUser } from "@/lib/request-auth"
 
 interface ProfileJoin {
   full_name: string | null
@@ -13,7 +14,7 @@ interface CandidateJoin {
 export default async function TasksPage() {
   const supabase = await createSupabaseServerClient()
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const user = await getRequestUser() // Paket 133: lokal geprüft, einmal pro Seitenaufruf
 
   const [{ data: taskRows }, { data: profileRows }, { data: me }] = await Promise.all([
     supabase
@@ -30,7 +31,7 @@ export default async function TasksPage() {
     // Nur Team-Mitglieder sind als Zuständige wählbar (keine Portal-Kunden).
     supabase.from("profiles").select("id, full_name").in("role", ["agency_admin", "agency_member"]).order("full_name", { ascending: true }),
     // Eigenes Team (Paket 44): Team-Aufgaben zählen als "Mir zugewiesen".
-    user ? supabase.from("profiles").select("team").eq("id", user.id).maybeSingle() : Promise.resolve({ data: null }),
+    getRequestProfile().then((p) => ({ data: p })),
   ])
 
   const tasks = (taskRows ?? []).map((t) => {

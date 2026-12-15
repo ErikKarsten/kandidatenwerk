@@ -7,7 +7,7 @@ import { CANDIDATE_STATUS_OPTIONS } from "@/lib/candidate-status"
 import { updateCampaignSettingsAction, listMetaPagesAction, listMetaLeadFormsAction, listOwnMetaCampaignsAction, requestMetaTestLeadAction } from "./actions"
 import type { MetaPage, MetaLeadForm } from "@/lib/meta-ads-client"
 import type { OwnMetaCampaign } from "@/lib/meta-own-campaigns"
-import { isSelectableForm } from "@/lib/meta-campaigns-parse"
+import { isSelectableForm } from "@/lib/meta-kampagnen-namen"
 import { SearchableSelect } from "@/components/ui/searchable-select"
 import { RadiusControl } from "@/components/ui/radius-control"
 

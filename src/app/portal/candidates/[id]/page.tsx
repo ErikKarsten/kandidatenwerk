@@ -13,6 +13,7 @@ import { loadBerufsbilder } from "@/lib/berufsbilder-server"
 import { isPortalVisible } from "@/lib/portal-visibility"
 import { portalSiehtAlleLeads, standBeiUns } from "@/lib/portal-alle-leads"
 import { revealsSample } from "@/lib/candidate-tags"
+import { getRequestUser } from "@/lib/request-auth"
 
 export default async function PortalCandidateDetailPage({
   params,
@@ -48,37 +49,83 @@ export default async function PortalCandidateDetailPage({
   // server-seitig über die bereits RLS-geprüfte Zuordnung (assignment.client_id)
   // hergeleitet, kein Nutzereingabe-Pfad.
   const admin = createSupabaseAdminClient()
-  const { data: assignedClient } = await admin
+
+  // Paket 133: alles Weitere in EINER Runde. Vorher ~7 Runden nacheinander plus ein
+  // Datei-Link pro Datei. Was die Agentur (agency_id) braucht, hängt per .then() am
+  // Kunden-Datensatz und läuft trotzdem parallel zum Rest.
+  const assignedClientPromise = admin
     .from("clients")
     .select("agency_id, campaign_via_client_brand")
     .eq("id", assignment.client_id)
     .maybeSingle()
+    .then((r) => r.data)
 
-  // Paket 129: Werben wir über die Kundenmarke, sieht die Kanzlei den ganzen Verlauf - es sind
-  // ihre eigenen Bewerber. Einträge, die eine andere Kanzlei nennen, bleiben intern.
-  const verlauf = assignedClient?.campaign_via_client_brand ? await ladeVerlauf(admin, candidate.id, assignment.client_id) : null
-
-  const { data: customFieldDefinitionRows } = assignedClient?.agency_id
-    ? await admin
+  const [
+    // Paket 129: Werben wir über die Kundenmarke, sieht die Kanzlei den ganzen Verlauf - es sind
+    // ihre eigenen Bewerber. Einträge, die eine andere Kanzlei nennen, bleiben intern.
+    verlauf,
+    allFieldDefinitions,
+    templateRows,
+    assignmentCampaign,
+    files,
+    noteRows,
+    user,
+  ] = await Promise.all([
+    assignedClientPromise.then((ac) => (ac?.campaign_via_client_brand ? ladeVerlauf(admin, candidate.id, assignment.client_id) : null)),
+    assignedClientPromise.then(async (ac) => {
+      if (!ac?.agency_id) return []
+      const { data } = await admin
         .from("custom_field_definitions")
         .select("id, key, label, sort_order, section")
-        .eq("agency_id", assignedClient.agency_id)
+        .eq("agency_id", ac.agency_id)
         .eq("active", true)
         .order("sort_order", { ascending: true })
-    : { data: [] }
-  const allFieldDefinitions = customFieldDefinitionRows ?? []
-
-  // Feld-Vorlage der Kanzlei-Kampagne, über die der Kandidat zugeordnet ist (Paket 8).
-  const [{ data: templateRows }, { data: assignmentCampaign }] = await Promise.all([
-    assignedClient?.agency_id
-      ? admin.from("field_templates").select("id, field_keys, is_default").eq("agency_id", assignedClient.agency_id)
-      : Promise.resolve({ data: [] }),
+      return data ?? []
+    }),
+    // Feld-Vorlage der Kanzlei-Kampagne, über die der Kandidat zugeordnet ist (Paket 8).
+    assignedClientPromise.then(async (ac) => {
+      if (!ac?.agency_id) return []
+      const { data } = await admin.from("field_templates").select("id, field_keys, is_default").eq("agency_id", ac.agency_id)
+      return data ?? []
+    }),
     assignment.campaign_id
-      ? admin.from("campaigns").select("field_template_id").eq("id", assignment.campaign_id).maybeSingle()
-      : Promise.resolve({ data: null }),
+      ? admin.from("campaigns").select("field_template_id").eq("id", assignment.campaign_id).maybeSingle().then((r) => r.data)
+      : Promise.resolve(null),
+    // Dateien des Kandidaten (Paket 65): alles, was das Team am Kandidaten speichert, sieht
+    // die zugeordnete Kanzlei. Gelesen per Service-Role - die Zuordnung ist oben bereits über
+    // die RLS-Session des Kunden geprüft (sonst notFound), wie bei den Zusatzfeldern.
+    // Signierte Links in EINER Anfrage für alle Dateien.
+    (async (): Promise<PortalFile[]> => {
+      const { data: fileRows } = await admin
+        .from("candidate_files")
+        .select("id, file_name, file_path, file_size, mime_type, created_at")
+        .eq("candidate_id", id)
+        .order("created_at", { ascending: false })
+      const rows = fileRows ?? []
+      const { data: signed } = rows.length
+        ? await admin.storage.from("candidate-files").createSignedUrls(rows.map((f) => f.file_path), 3600)
+        : { data: [] as { path: string | null; signedUrl: string }[] }
+      const urlByPath = new Map((signed ?? []).map((u) => [u.path, u.signedUrl]))
+      return rows.map((f) => ({
+        id: f.id,
+        name: f.file_name,
+        size: f.file_size,
+        mime_type: f.mime_type,
+        created_at: f.created_at,
+        signedUrl: urlByPath.get(f.file_path) ?? null,
+      }))
+    })(),
+    supabase
+      .from("client_assignment_notes")
+      .select("id, content, created_at, author_id")
+      .eq("client_assignment_id", assignment.id)
+      .order("created_at", { ascending: true })
+      .then((r) => r.data),
+    getRequestUser(),
   ])
+
   const templateKeys = resolveTemplateFieldKeys(
-    templateRows ?? [],
+    templateRows,
     assignment.campaign_id ? [assignmentCampaign?.field_template_id ?? null] : []
   )
   const stammdatenFieldDefinitions = allFieldDefinitions.filter((f) => f.section === "stammdaten")
@@ -86,41 +133,6 @@ export default async function PortalCandidateDetailPage({
   const customFieldDefinitions = templateKeys
     ? templateKeys.map((k) => zusatzFieldDefinitions.find((f) => f.key === k)).filter((f): f is (typeof zusatzFieldDefinitions)[number] => !!f)
     : zusatzFieldDefinitions
-
-  // Dateien des Kandidaten (Paket 65): alles, was das Team am Kandidaten speichert, sieht
-  // die zugeordnete Kanzlei. Gelesen per Service-Role - die Zuordnung ist oben bereits über
-  // die RLS-Session des Kunden geprüft (sonst notFound), wie bei den Zusatzfeldern.
-  const { data: fileRows } = await admin
-    .from("candidate_files")
-    .select("id, file_name, file_path, file_size, mime_type, created_at")
-    .eq("candidate_id", id)
-    .order("created_at", { ascending: false })
-
-  const files: PortalFile[] = await Promise.all(
-    (fileRows ?? []).map(async (f) => {
-      const { data: urlData } = await admin.storage
-        .from("candidate-files")
-        .createSignedUrl(f.file_path, 3600)
-      return {
-        id: f.id,
-        name: f.file_name,
-        size: f.file_size,
-        mime_type: f.mime_type,
-        created_at: f.created_at,
-        signedUrl: urlData?.signedUrl ?? null,
-      }
-    })
-  )
-
-  const { data: noteRows } = await supabase
-    .from("client_assignment_notes")
-    .select("id, content, created_at, author_id")
-    .eq("client_assignment_id", assignment.id)
-    .order("created_at", { ascending: true })
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
 
   const notes: Note[] = (noteRows ?? []).map((n) => ({
     id: n.id,

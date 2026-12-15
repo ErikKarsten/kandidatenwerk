@@ -14,6 +14,7 @@ import { revealsSample } from "@/lib/candidate-tags"
 import { canSeeSamples as profileSeesSamples } from "@/lib/teams"
 import { LIVE_PHASE } from "@/lib/client-assignment"
 import { bodyWithoutSavedNote, filesOfMessage } from "@/lib/inbound-replies"
+import { getRequestProfile, getRequestUser } from "@/lib/request-auth"
 
 export default async function CandidateDetailPage({
   params,
@@ -106,7 +107,7 @@ export default async function CandidateDetailPage({
       .eq("candidate_id", id)
       .order("status")
       .order("due_date", { ascending: true, nullsFirst: false }),
-    supabase.auth.getUser(),
+    getRequestUser().then((user) => ({ data: { user } })), // Paket 133: lokal, einmal pro Seitenaufruf
     // Paket 99: Diese Abfragen hängen von nichts ab und liefen vorher erst nach allen
     // anderen, jede in einer eigenen Runde. Jetzt in derselben Runde.
     supabase.from("field_templates").select("id, field_keys, is_default"),
@@ -129,7 +130,7 @@ export default async function CandidateDetailPage({
   const [{ data: creatorProfiles }, { data: me }, { data: clientNoteRows }, { data: signedRows }] = await Promise.all([
     creatorIds.length > 0 ? supabase.from("profiles").select("id, full_name").in("id", creatorIds) : Promise.resolve({ data: [] as { id: string; full_name: string | null }[] }),
     // Dass es ein Musterdatensatz ist, sehen nur Admins und der Vertrieb (Paket 76/91).
-    user ? supabase.from("profiles").select("role, team").eq("id", user.id).maybeSingle() : Promise.resolve({ data: null }),
+    getRequestProfile().then((p) => ({ data: p })),
     assignmentIds.length > 0
       ? supabase
           .from("client_assignment_notes")

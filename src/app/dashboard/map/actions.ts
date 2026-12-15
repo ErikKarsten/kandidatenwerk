@@ -3,6 +3,7 @@
 import { createSupabaseServerClient } from "@/lib/supabase-server"
 import { requireStaffUser } from "@/lib/auth-guards"
 import { forwardGeocode } from "@/lib/forward-geocode"
+import { geocodePlz } from "@/lib/geocode-plz"
 
 // Forward-Geocoding für die Orts-/PLZ-Suche auf der Karten-Seite - reine Ansichtsänderung
 // (Kartenausschnitt), keine Filterung. PLZ-Eingaben löst map-overview.tsx bereits lokal
@@ -32,4 +33,13 @@ export async function searchLocationAction(
     console.warn("[searchLocationAction] Nominatim-Anfrage fehlgeschlagen:", err instanceof Error ? err.message : err)
     return { error: "Suche fehlgeschlagen, bitte erneut versuchen." }
   }
+}
+
+// PLZ-Suche auf der Karte (Paket 133): früher lokal im Browser über geocode-plz.ts - dafür
+// musste die ganze PLZ-Tabelle (95 KB komprimiert) mit der Seite geladen werden. Jetzt eine
+// kurze Anfrage an den Server, nur wenn tatsächlich eine PLZ gesucht wird.
+export async function plzKoordinatenAction(plz: string): Promise<{ lat: number; lng: number } | null> {
+  const guardSupabase = await createSupabaseServerClient()
+  if (await requireStaffUser(guardSupabase)) return null
+  return /^\d{5}$/.test(plz.trim()) ? geocodePlz(plz.trim()) : null
 }

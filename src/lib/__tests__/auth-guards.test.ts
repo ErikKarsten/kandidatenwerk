@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { getStaffContext, requireAgencyAdmin, requireStaffUser } from "@/lib/auth-guards"
 
-// Nachgebauter Supabase-Server-Client: nur auth.getUser() und
+// Nachgebauter Supabase-Server-Client: nur auth.getClaims() (seit Paket 133) und
 // from("profiles").select().eq().single(), wie von den Guards genutzt.
 function fakeSupabase(user: { id: string } | null, profile: { role: string; agency_id: string | null } | null) {
   return {
-    auth: { getUser: async () => ({ data: { user } }) },
+    auth: { getClaims: async () => ({ data: user ? { claims: { sub: user.id } } : null }) },
     from: () => ({
       select: () => ({ eq: () => ({ single: async () => ({ data: profile }) }) }),
     }),

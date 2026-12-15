@@ -29,9 +29,13 @@ export async function middleware(request: NextRequest) {
     }
   )
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  // Paket 133: getClaims() statt getUser(). getUser() fragte bei JEDER Anfrage (auch
+  // Prefetch, Server Action, RSC-Navigation) per Netzwerk bei Supabase Auth nach.
+  // getClaims() prüft das Token lokal per Signatur (ES256, öffentlicher Schlüssel des
+  // Projekts, wird zwischengespeichert) und erneuert die Sitzung wie bisher, wenn sie
+  // abgelaufen ist. Gelöschte Logins fallen weiter auf: ihr Profil fehlt dann.
+  const { data: claimsData } = await supabase.auth.getClaims()
+  const user = claimsData?.claims?.sub ? { id: claimsData.claims.sub } : null
 
   const isDashboard = pathname.startsWith("/dashboard")
   const isPortal = pathname.startsWith("/portal")
@@ -50,11 +54,16 @@ export async function middleware(request: NextRequest) {
   // die UI-Beschraenkung ist ein zweites, unabhaengiges Sicherheitsnetz, siehe die
   // Kunden-Portal-Spezifikation).
   if (user && (isDashboard || isPortal || isLoginPage)) {
-    const { data: profile } = await supabase
+    const { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("role")
       .eq("id", user.id)
-      .single()
+      .maybeSingle()
+    // Ohne Profil (z. B. Login gerade gelöscht, Token aber noch gültig): wie abgemeldet
+    // behandeln. Auf /login nicht zurückleiten, sonst entstünde eine Schleife.
+    if (!profile && !profileError) {
+      return isProtected ? NextResponse.redirect(new URL("/login", request.url)) : response
+    }
     const isClient = profile?.role === "client"
 
     if (isDashboard && isClient) {

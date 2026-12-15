@@ -7,6 +7,7 @@ import { KpiCard } from "@/components/dashboard/kpi-card"
 import { KANZLEI_ASSIGNMENT_STATUS_OPTIONS } from "@/lib/assignment-status"
 import { isPortalVisible } from "@/lib/portal-visibility"
 import { portalSiehtAlleLeads } from "@/lib/portal-alle-leads"
+import { getRequestProfile } from "@/lib/request-auth"
 
 // Kandidaten nach Status = Status der Zuordnung beim Kunden (Paket 15, T-71) - dieselben
 // Namen wie im Backend und in der Kandidatenliste (src/lib/assignment-status.ts).
@@ -20,7 +21,8 @@ export default async function PortalDashboardPage() {
   // -> "Kunde sieht Kampagnen des eigenen Kunden", siehe
   // 20260907000001_client_portal_rls_foundation.sql bzw.
   // 20260908000003_client_portal_campaigns_read.sql).
-  const [{ data: assignments }, { data: campaigns }, alleLeads] = await Promise.all([
+  // Paket 133: Ansprechpartner in derselben Runde statt danach.
+  const [{ data: assignments }, { data: campaigns }, alleLeads, contact] = await Promise.all([
     supabase
       .from("client_assignments")
       .select("status, candidates(status, is_demo)")
@@ -30,12 +32,12 @@ export default async function PortalDashboardPage() {
       .select("id, status")
       .neq("status", "Archiviert"),
     portalSiehtAlleLeads(supabase),
+    loadAccountManager(),
   ])
 
   const statuses = (assignments ?? [])
     .filter((a) => isPortalVisible(Array.isArray(a.candidates) ? a.candidates[0] : a.candidates, alleLeads))
     .map((a) => a.status)
-  const contact = await loadAccountManager(supabase)
 
   const totalCandidates = statuses.length
   const placedCount = statuses.filter((s) => s === "ja").length
@@ -126,12 +128,8 @@ export default async function PortalDashboardPage() {
 // Key Account Manager des eigenen Kunden (Paket 15, T-73). Portal-Kunden dürfen fremde
 // Profile per RLS nicht lesen - deshalb per Service-Role, aber nur für den KAM des
 // eigenen, serverseitig aus der Session ermittelten Kunden und nur Kontaktfelder.
-async function loadAccountManager(
-  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>
-): Promise<{ name: string; email: string | null; phone: string | null; avatarUrl: string | null } | null> {
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return null
-  const { data: own } = await supabase.from("profiles").select("client_id").eq("id", user.id).single()
+async function loadAccountManager(): Promise<{ name: string; email: string | null; phone: string | null; avatarUrl: string | null } | null> {
+  const own = await getRequestProfile()
   if (!own?.client_id) return null
   const admin = createSupabaseAdminClient()
   const { data: client } = await admin.from("clients").select("key_account_manager_id").eq("id", own.client_id).single()
