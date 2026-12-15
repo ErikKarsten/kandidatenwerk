@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react"
 import { useRouter, usePathname, useSearchParams } from "next/navigation"
 import Link from "@/components/app-link"
-import { Loader2, Search } from "lucide-react"
+import { Copy, Loader2, Search } from "lucide-react"
 import {
   Table,
   TableBody,
@@ -48,6 +48,8 @@ export interface CandidateListItem {
   updated_at: string
   custom_fields: Record<string, string> | null
   tags: string[]
+  // Paket 134: andere Einträge derselben Person (gleiche E-Mail oder Telefonnummer).
+  dubletten: { otherId: string; ort: string; gleich: string[] }[]
   // Aktive Zuordnungen mit Status beim Kunden (Paket 34: eigene Spalte neben dem internen Status).
   assignments: { client_id: string; client_name: string; status: string }[]
   campaigns: {
@@ -330,6 +332,17 @@ export function CandidatesList({
                         >
                           {showMode ? anonymousName(c.id) : `${c.first_name} ${c.last_name}`}
                         </Link>
+                        {!showMode && c.dubletten.length > 0 && (
+                          <Link
+                            href={`/dashboard/candidates/${c.id}`}
+                            title={c.dubletten.map((d) => `Auch bei ${d.ort} (gleiche ${d.gleich.join(" und ")})`).join("\n")}
+                            className="ml-2 inline-flex max-w-[16rem] items-center gap-1 rounded-full px-2 py-0.5 align-middle text-xs font-medium"
+                            style={{ backgroundColor: "#fff4e5", color: "#b45309", border: "1px solid #fcd9a8" }}
+                          >
+                            <Copy size={11} className="shrink-0" />
+                            <span className="truncate">Dublette: {[...new Set(c.dubletten.map((d) => d.ort))].join(", ")}</span>
+                          </Link>
+                        )}
                         {visibleTags(c.tags, showMode, canSeeSamples).length > 0 && (
                           <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
                             {visibleTags(c.tags, showMode, canSeeSamples).map((t) => (
