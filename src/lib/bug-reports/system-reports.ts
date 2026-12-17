@@ -77,6 +77,8 @@ const TRANSIENT_PATTERNS = [
   /"code":\s*(4|17|32|613|80004)\b/,
   /\((429|5\d\d)\)/,
   /\b(429|5\d\d):/,
+  // Paket 135: "Brevo 429 bei /smtp/statistics/events: …"
+  /\b(429|5\d\d) bei /,
   /try again later/i,
   // Paket 126: Meta meldet kurze Ausfälle auch als code 2 / "Service temporarily
   // unavailable" mit is_transient false (meta-zentral, 20.11. und 09.12.).
