@@ -10,6 +10,7 @@ describe("isTransientFailure", () => {
     ).toBe(true)
     expect(isTransientFailure('1× Meta-Graph-API-Fehler (429) bei /…/leads: {"error":{"type":"TooManyRequestsException"}}')).toBe(true)
     expect(isTransientFailure("Close-API 524: error code: 524")).toBe(true)
+    expect(isTransientFailure("Brevo 429 bei /smtp/statistics/events: ")).toBe(true)
     expect(isTransientFailure("1× ab60d68d: kie.ai 500: Internal error, please try again later")).toBe(true)
     // Paket 126: kurzer Meta-Ausfall mit code 2
     expect(
@@ -23,6 +24,7 @@ describe("isTransientFailure", () => {
     expect(isTransientFailure("META_AD_ACCOUNT_ID ist nicht gesetzt.")).toBe(false)
     expect(isTransientFailure('Meta-Graph-API-Fehler (400) bei /x: {"error":{"message":"Invalid OAuth access token","code":190}}')).toBe(false)
     expect(isTransientFailure("")).toBe(false)
+    expect(isTransientFailure("Brevo 401 bei /smtp/statistics/events: unauthorized")).toBe(false)
     expect(isTransientFailure('Meta-Graph-API-Fehler (400): {"error":{"message":"Invalid parameter","code":200}}')).toBe(false)
     // Gemischt: eine echte Fehlerzeile genügt.
     expect(isTransientFailure("2× Close-API 524: error code: 524\n1× column foo does not exist")).toBe(false)

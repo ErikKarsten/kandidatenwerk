@@ -12,6 +12,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { sendEmail } from "@/lib/brevo-mail"
 import { recordSystemReport } from "@/lib/bug-reports/system-reports"
+import { isStaging } from "@/lib/mail-guard"
 
 export const RETRY_AFTER_MINUTES = 30
 const RETENTION_DAYS = 30
@@ -41,6 +42,7 @@ export interface MailDeliveryResult {
   retried: number
   reported: number
   errors: string[]
+  skipped?: "staging"
 }
 
 const problemKey = (e: { messageId: string; email: string; event: string }) => `${e.messageId}|${e.email.toLowerCase()}|${e.event}`
@@ -78,10 +80,26 @@ export function describeReason(e: Pick<DeliveryEvent, "event" | "reason">): stri
   return `vom Mailserver abgewiesen${reason ? ` (${reason})` : ""}`
 }
 
-async function brevoGet<T>(path: string): Promise<T> {
+// Brevo erlaubt für /smtp/statistics/events nur 5 Abfragen pro Minute (Paket 135). Bei 429
+// einmal warten, so lange wie Brevo in x-sib-ratelimit-reset angibt (höchstens 60 s), dann
+// erneut versuchen. Klappt es dann auch nicht, holt der nächste stündliche Lauf es nach.
+export const MAX_RATE_LIMIT_WAIT_SECONDS = 60
+
+export function rateLimitWaitMs(resetHeader: string | null): number {
+  const seconds = Number(resetHeader)
+  const wait = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, MAX_RATE_LIMIT_WAIT_SECONDS) : 20
+  return Math.ceil(wait) * 1000 + 500
+}
+
+async function brevoGet<T>(path: string, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))): Promise<T> {
   const apiKey = process.env.BREVO_API_KEY
   if (!apiKey) throw new Error("BREVO_API_KEY ist nicht gesetzt.")
-  const response = await fetch(`${BREVO_API}${path}`, { headers: { "api-key": apiKey, accept: "application/json" } })
+  const call = () => fetch(`${BREVO_API}${path}`, { headers: { "api-key": apiKey, accept: "application/json" } })
+  let response = await call()
+  if (response.status === 429) {
+    await sleep(rateLimitWaitMs(response.headers.get("x-sib-ratelimit-reset")))
+    response = await call()
+  }
   if (!response.ok) throw new Error(`Brevo ${response.status} bei ${path.split("?")[0]}: ${(await response.text().catch(() => "")).slice(0, 200)}`)
   return response.json() as Promise<T>
 }
@@ -146,6 +164,10 @@ async function report(db: SupabaseClient, e: DeliveryEvent, mail: SentMail): Pro
 
 export async function checkMailDelivery(db: SupabaseClient, now = new Date()): Promise<MailDeliveryResult> {
   const result: MailDeliveryResult = { events: 0, retried: 0, reported: 0, errors: [] }
+  // Staging teilt sich das Brevo-Konto mit Live und verschickt nur an Testadressen. Die
+  // Prüfung dort brauchte jede Stunde Brevos Abfrage-Kontingent mit auf, sodass Live und
+  // Staging sich gegenseitig ausbremsten (Paket 135) - auf Staging daher aus.
+  if (isStaging()) return { ...result, skipped: "staging" }
 
   const cutoff = new Date(now.getTime() - RETENTION_DAYS * 24 * 3600 * 1000).toISOString()
   await db.from("mail_versand").delete().lt("created_at", cutoff)

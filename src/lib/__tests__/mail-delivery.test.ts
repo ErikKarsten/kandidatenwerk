@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest"
-import { describeReason, planDelivery, type DeliveryEvent } from "@/lib/mail-delivery"
+import { describe, expect, it, vi } from "vitest"
+import type { SupabaseClient } from "@supabase/supabase-js"
+import { checkMailDelivery, describeReason, planDelivery, rateLimitWaitMs, type DeliveryEvent } from "@/lib/mail-delivery"
 
 const now = new Date("2026-11-17T12:00:00Z")
 const ev = (over: Partial<DeliveryEvent>): DeliveryEvent => ({
@@ -45,5 +46,32 @@ describe("describeReason", () => {
     expect(describeReason({ event: "blocked", reason: "" })).toContain("gesperrt")
     expect(describeReason({ event: "hardBounces", reason: "550 user unknown" })).toContain("existiert nicht")
     expect(describeReason({ event: "softBounces", reason: "554 blocked" })).toContain("abgewiesen (554 blocked)")
+  })
+})
+
+describe("rateLimitWaitMs (Paket 135)", () => {
+  it("wartet so lange, wie Brevo angibt, höchstens eine Minute", () => {
+    expect(rateLimitWaitMs("12")).toBe(12_500)
+    expect(rateLimitWaitMs("0.2")).toBe(1_500)
+    expect(rateLimitWaitMs("3600")).toBe(60_500)
+  })
+  it("wartet 20 Sekunden, wenn die Angabe fehlt", () => {
+    expect(rateLimitWaitMs(null)).toBe(20_500)
+    expect(rateLimitWaitMs("abc")).toBe(20_500)
+  })
+})
+
+describe("checkMailDelivery auf Staging (Paket 135)", () => {
+  it("fragt Brevo nicht ab und lässt die Datenbank unberührt", async () => {
+    vi.stubEnv("APP_ENV", "staging")
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+    const db = new Proxy({}, { get: () => { throw new Error("DB darf nicht benutzt werden") } }) as SupabaseClient
+    try {
+      await expect(checkMailDelivery(db, now)).resolves.toEqual({ events: 0, retried: 0, reported: 0, errors: [], skipped: "staging" })
+      expect(fetchSpy).not.toHaveBeenCalled()
+    } finally {
+      fetchSpy.mockRestore()
+      vi.unstubAllEnvs()
+    }
   })
 })
