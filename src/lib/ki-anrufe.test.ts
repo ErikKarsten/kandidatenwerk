@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { ABSTAND_MS, berlinTagesbeginn, naechsterVersuchAb, botOnline, eintragFuer, faelligkeit, inAnrufzeit, kuerzlichAngerufeneNummern, pruefeEingabe, SPERRE_MS, statusNachAnruf, telefonE164, type AnrufZeile } from "./ki-anrufe"
+import { ABSTAND_MS, berlinTagesbeginn, ergebnisKorrigieren, naechsterVersuchAb, botOnline, eintragFuer, faelligkeit, inAnrufzeit, kuerzlichAngerufeneNummern, pruefeEingabe, SPERRE_MS, statusNachAnruf, telefonE164, type AnrufZeile } from "./ki-anrufe"
 import { buildTagesberichtHtml, sendKiTagesbericht, type TagesberichtZeile } from "./cron/ki-tagesbericht"
 import { buildPruefungHtml } from "./cron/ki-pruefung"
 
@@ -36,6 +36,16 @@ describe("KI-Anrufe: Warteschlange (Paket 118)", () => {
     // Ab 12 Uhr angerufen: wie bisher ein Tag Abstand
     const mittags = Date.parse("2026-12-14T11:00:00Z")
     expect(naechsterVersuchAb(mittags)).toBe(mittags + ABSTAND_MS)
+  })
+
+  it("Kollegin gewünscht: keine KI-Anrufe mehr, auch als Rückruf gemeldet oder beim Nachfassen (Paket 135)", () => {
+    expect(ergebnisKorrigieren("rueckruf", "Natascha möchte lieber mit einer menschlichen Kollegin sprechen. Montag passt.")).toBe("mitarbeiter_gewuenscht")
+    expect(ergebnisKorrigieren("rueckruf", null, null, "Möchte mit einer Kollegin sprechen")).toBe("mitarbeiter_gewuenscht")
+    expect(ergebnisKorrigieren("rueckruf", "Er ist krank, Rückruf in zwei Wochen; hat evtl. schon mit einem Kollegen gesprochen.")).toBe("rueckruf")
+    expect(ergebnisKorrigieren("profil_aufgenommen", "möchte später mit einer menschlichen Kollegin sprechen")).toBe("profil_aufgenommen")
+    // Beim Bewerbungsanruf Kollegin gewünscht, Team setzt Status zurück, Aufgabe „Jobwechsel relevant?“ offen: kein Nachfassen.
+    expect(eintragFuer([zeile(100, "mitarbeiter_gewuenscht", { art: "bewerbung" })], NOW, 0, "vorqualifiziert", "aufgabe-1")).toBeNull()
+    expect(faelligkeit([zeile(100, "mitarbeiter_gewuenscht")], NOW, 0)).toBeNull()
   })
 
   it("zählt freigegebene Anrufe nicht und sperrt laufende", () => {

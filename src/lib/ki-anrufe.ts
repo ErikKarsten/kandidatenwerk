@@ -71,6 +71,18 @@ const NICHT_ERREICHT = new Set<string>(["nicht_erreicht", "voicemail", "fehler"]
 // Die Person will selbst nicht (mehr): "abgelehnt" statt Prüfung.
 export const SELBST_ABGESAGT = new Set<string>(["kein_interesse", "do_not_call"])
 
+// Paket 135 (Noah, 17.12.2026): Wer mit einem Menschen sprechen möchte, bekommt eine Aufgabe fürs Team
+// und keinen KI-Anruf mehr. Der Bot hatte das teils als "rueckruf" gemeldet - dann rief die KI erneut
+// an (drei Beschwerden). Steht der Wunsch in Zusammenfassung oder Rückruf-Notiz, gilt das Ergebnis
+// deshalb als "mitarbeiter_gewuenscht".
+const MENSCH_GEWUENSCHT = /menschliche[nr]? (Kollegin|Kollegen|Mitarbeiter|Ansprechpartner)|mit einem Menschen|mit (einer|einem) (Kollegin|Kollegen|Mitarbeiterin|Mitarbeiter) (sprechen|reden|telefonieren)/i
+export function ergebnisKorrigieren(ergebnis: BotErgebnis, ...texte: (string | null | undefined)[]): BotErgebnis {
+  if (ergebnis !== "rueckruf") return ergebnis
+  return texte.some((t) => t && MENSCH_GEWUENSCHT.test(t)) ? "mitarbeiter_gewuenscht" : ergebnis
+}
+// Nie wieder anrufen, egal ob beim Bewerbungs- oder Nachfass-Anruf festgehalten.
+const NIE_WIEDER = new Set<string>(["mitarbeiter_gewuenscht", "do_not_call", "kein_interesse"])
+
 // Status nach einem Anruf (null: unverändert).
 export function statusNachAnruf(ergebnis: BotErgebnis, statusVorher: string | null | undefined, art: AnrufArt = "bewerbung"): string | null {
   if (SELBST_ABGESAGT.has(ergebnis)) return "abgelehnt"
@@ -346,6 +358,7 @@ export function eintragFuer(zeilen: AnrufZeile[], now: number, erstelltAm: numbe
   }
   if (REAKTIVIERUNG_NICHT.has(status)) return null
   if (zeilen.some((z) => z.ergebnis !== "freigegeben" && !z.beendet_am && now - Date.parse(z.geholt_am) < SPERRE_MS)) return null
+  if (zeilen.some((z) => z.ergebnis && NIE_WIEDER.has(z.ergebnis))) return null
   const f = faelligkeit(zeilen.filter((z) => z.art === "reaktivierung"), now, erstelltAm)
   if (!f) return null
   return { f: { ...f, prio: f.prio === 0 ? 0 : 3 }, art: "reaktivierung", aufgabeId }
@@ -610,7 +623,7 @@ export async function anrufErgebnis(db: Db, userId: string, anrufId: string, e: 
   const kandidatId = anruf.candidate_id as string
   const now = new Date()
   // Gesprochen, aber "sonstiges" ohne Gesprächsdauer: wie nicht erreicht behandeln.
-  const ergebnis: BotErgebnis = e.ergebnis === "sonstiges" && !e.dauerSekunden ? "nicht_erreicht" : e.ergebnis
+  const ergebnis: BotErgebnis = e.ergebnis === "sonstiges" && !e.dauerSekunden ? "nicht_erreicht" : ergebnisKorrigieren(e.ergebnis, e.zusammenfassung, e.grund, e.rueckrufText)
   const rueckrufUm = ergebnis === "rueckruf" ? (e.rueckrufUm ? new Date(e.rueckrufUm) : new Date(now.getTime() + 24 * 3600_000)) : null
 
   const { error: updErr } = await db
